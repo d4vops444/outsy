@@ -106,7 +106,7 @@ docs/                produto, guia, design, adr/, security/, aprendizagem/
 - Segue a secção 9 do `docs/produto.md` (e o `docs/design.md`, quando existir) e usa a skill `frontend-design` com essas restrições.
 - **Proibido:** gradientes roxos ou azuis, glassmorphism, emojis a fazer de ícones, hero com 3 cartões, tudo em cartões com sombra, Inter em tudo, badges de IA, chat como ecrã principal.
 - **PC e telemóvel são o mesmo produto:** desenhar primeiro para o telemóvel; o modo "no bolso" tem de funcionar offline. Testar sempre os dois tamanhos.
-- Acessibilidade: WCAG 2.2 AA. O amarelo dos trilhos nunca é usado como cor de texto.
+- Acessibilidade: WCAG 2.2 AA. O Âmbar (`#F5A623`) nunca é usado como texto sobre fundo claro; por cima dele, só texto Carvão.
 
 ## Testes
 

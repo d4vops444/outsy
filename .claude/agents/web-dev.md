@@ -26,7 +26,7 @@ hooks:
 - Usa a skill `frontend-design` com as restrições da secção 9 do `docs/produto.md` (paleta, tipografia, lista de proibidos).
 - Desenha primeiro para o telemóvel; testa sempre em 390 px e em 1440 px.
 - O mapa carrega só quando é preciso (lazy); o JS inicial fica abaixo de 150 KB comprimido.
-- Acessibilidade: WCAG 2.2 AA, e o amarelo nunca é cor de texto.
+- Acessibilidade: WCAG 2.2 AA, e o Âmbar nunca é texto sobre fundo claro (por cima dele, só texto Carvão).
 - O cliente da API é gerado a partir do contrato, não escrito à mão.
 - Antes de reportar: lint, typecheck, testes e build a passar.
 
