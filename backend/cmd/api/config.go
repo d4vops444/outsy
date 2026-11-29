@@ -1,6 +1,12 @@
 package main
 
-import "log/slog"
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"strconv"
+)
 
 // config is everything the API reads from the environment.
 type config struct {
@@ -10,18 +16,39 @@ type config struct {
 }
 
 // loadConfig reads the API configuration through getenv so tests can pass a
-// map instead of touching the real process environment.
-//
-// TODO(human): implement per docs/plans/3-api-go-healthz.md, section 2:
-//   - defaults: API_ADDR=127.0.0.1:8080, LOG_LEVEL=info, LOG_FORMAT=text;
-//     an empty value counts as unset.
-//   - API_ADDR must be host:port (net.SplitHostPort) with a numeric port from
-//     0 to 65535; the host may be empty (":8080") and port 0 must be accepted.
-//   - LOG_LEVEL: parse with slog.Level's UnmarshalText, no hand-written switch.
-//   - LOG_FORMAT: only "text" or "json".
-//   - collect every error with errors.Join; each message names the variable.
-//
-// The spec is config_test.go: go -C backend test ./cmd/api -run Config
+// map instead of touching the real process environment. Empty values count as
+// unset; every invalid variable is reported at once.
 func loadConfig(getenv func(string) string) (config, error) {
-	return config{Addr: "127.0.0.1:8080", LogLevel: slog.LevelInfo, LogFormat: "text"}, nil
+	cfg := config{Addr: "127.0.0.1:8080", LogLevel: slog.LevelInfo, LogFormat: "text"}
+	var errs []error
+
+	if v := getenv("API_ADDR"); v != "" {
+		_, port, err := net.SplitHostPort(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("API_ADDR must be host:port: %w", err))
+		} else if n, err := strconv.Atoi(port); err != nil || n < 0 || n > 65535 {
+			errs = append(errs, errors.New("API_ADDR port must be a number from 0 to 65535"))
+		} else {
+			cfg.Addr = v
+		}
+	}
+
+	if v := getenv("LOG_LEVEL"); v != "" {
+		var lvl slog.Level
+		if err := lvl.UnmarshalText([]byte(v)); err != nil {
+			errs = append(errs, errors.New("LOG_LEVEL must be debug, info, warn or error"))
+		} else {
+			cfg.LogLevel = lvl
+		}
+	}
+
+	if v := getenv("LOG_FORMAT"); v != "" {
+		if v != "text" && v != "json" {
+			errs = append(errs, errors.New("LOG_FORMAT must be text or json"))
+		} else {
+			cfg.LogFormat = v
+		}
+	}
+
+	return cfg, errors.Join(errs...)
 }
