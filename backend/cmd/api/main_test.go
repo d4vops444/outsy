@@ -34,8 +34,7 @@ func (b *syncBuffer) String() string {
 // These tests are not parallel: they open real ports and share process signals.
 
 func TestRunInvalidConfig(t *testing.T) {
-	// The timeout only matters while loadConfig ignores LOG_LEVEL: then run
-	// would start serving, and we want a failure instead of a hang.
+	// Guards against a hang if run ever served despite invalid config.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	var out syncBuffer
@@ -96,8 +95,9 @@ func TestRunPortInUse(t *testing.T) {
 
 	err = run(ctx, envFrom(map[string]string{"API_ADDR": ln.Addr().String()}), io.Discard)
 
-	if err == nil {
-		t.Fatal("run() error = nil, want a listen error for a busy port")
+	// Naming the busy address proves run tried API_ADDR, not some other port.
+	if err == nil || !strings.Contains(err.Error(), ln.Addr().String()) {
+		t.Fatalf("run() error = %v, want a listen error naming %s", err, ln.Addr())
 	}
 }
 

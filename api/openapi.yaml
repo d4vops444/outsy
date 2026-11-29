@@ -8,6 +8,9 @@ info:
 servers:
   - url: http://127.0.0.1:8080
     description: Local development
+tags:
+  - name: ops
+    description: Operational endpoints (health checks), not used by the web app.
 paths:
   /healthz:
     get:
