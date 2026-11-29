@@ -53,7 +53,7 @@ Um comando levanta uma base de dados PostgreSQL + PostGIS local, com **healthche
   - **Autenticação:** a imagem usa `scram-sha-256` nas ligações por TCP. Nunca se usa `POSTGRES_HOST_AUTH_METHOD=trust`.
 - **Descartado:** uma password fixa no compose (`:-outsy-local`). Funcionava e, presa a `127.0.0.1`, o risco real é baixo. Descartei-a porque ensina o padrão errado e o gitleaks do #5 pode acusá-la.
 - **Atenção:**
-  - As variáveis `POSTGRES_*` só contam **na primeira vez**, quando o volume está vazio. Mudar a password depois não muda nada: em dev, `down -v` e voltar a subir.
+  - `POSTGRES_USER`, `POSTGRES_DB` e `POSTGRES_PASSWORD` só contam **na primeira vez**, quando o volume está vazio (a `POSTGRES_HOST_PORT` é só do Compose e muda com um `up -d`). Mudar a password depois não muda nada: em dev, `down -v` e voltar a subir.
   - Uma variável com o mesmo nome definida no teu PowerShell sobrepõe-se à do `.env`.
 
 ### 1.4 Healthcheck: `pg_isready` por TCP (é o teu `TODO(human)`)

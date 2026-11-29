@@ -2,7 +2,7 @@
 
 Local stack with Docker Compose. Today it starts one service:
 
-- `db`: PostgreSQL 18 + PostGIS 3.6 (`postgis/postgis`, pinned by digest), on `127.0.0.1:15432`, with data in the named volume `outsy_pgdata`.
+- `db`: PostgreSQL 18 + PostGIS 3.6 (`postgis/postgis`, pinned by digest), on `127.0.0.1:15432`, with data in the named volume `outsy_pgdata`. The image is published for `linux/amd64` only: on Apple Silicon or ARM servers it runs under emulation (slower).
 
 Caddy, Valhalla (routing) and map tiles come in later issues.
 
@@ -17,7 +17,7 @@ notepad infra/.env        # set POSTGRES_PASSWORD (a throwaway one, not a passwo
 
 `infra/.env` is git-ignored. Use `Copy-Item`, not `echo ... > infra/.env`: Windows PowerShell 5.1 writes UTF-16 and Compose cannot read it. Without `POSTGRES_PASSWORD`, Compose refuses to start and tells you why.
 
-`POSTGRES_*` values only apply when the volume is created. Changed them later? Run `down -v` and start again.
+`POSTGRES_USER`, `POSTGRES_DB` and `POSTGRES_PASSWORD` only apply when the volume is created. Changed them later? Run `down -v` and start again. `POSTGRES_HOST_PORT` is read by Compose only: a plain `up -d` picks it up.
 
 ## Commands
 

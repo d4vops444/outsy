@@ -67,7 +67,8 @@ docs/            product, guide, ADRs, security (in Portuguese)
 Requires Docker (Docker Desktop on Windows/macOS). From the repo root:
 
 ```powershell
-Copy-Item infra/.env.example infra/.env   # then set POSTGRES_PASSWORD in infra/.env
+Copy-Item infra/.env.example infra/.env   # macOS/Linux: cp infra/.env.example infra/.env
+# then set POSTGRES_PASSWORD in infra/.env
 docker compose -f infra/docker-compose.yml up -d --wait
 ```
 
