@@ -411,6 +411,7 @@ Se colares as transcrições (ou os pontos-chave), atualizo esta secção com o 
 ## 12. Perguntas em aberto (deste guia)
 
 1. **Repositório público com "todos os direitos reservados"?** Proposta: público desde já. No GitHub grátis, a proteção de branches só existe em repos públicos, e o push protection e as Actions são grátis neles. No README diz-se que o código está público como portfólio. Se preferires privado, perdes essas proteções até mudares; nesse caso o gitleaks no pre-commit passa a ser obrigatório.
+   **Resolvida (29 nov 2026):** repositório público; código sob FSL-1.1-ALv2 (ver [ADR 0001](adr/0001-licenca-do-codigo.md)).
 2. **O ECC está instalado como plugin ou à mão no `~/.claude`?** Se for plugin, desativa-se por projeto em 2 cliques; se for manual, aplica-se a tudo e vemos juntos como isolar.
 3. **O ponytail em "lite" chega?** Se depois de uns dias achares que o código continua a crescer demais, sobe para "full"; se cortar coisas que querias aprender, desliga-o nas sessões de aprendizagem.
 4. **O Gemini dá-te imagens ou também HTML?** Com HTML dá para pegar logo no código e corrigi-lo; com imagens, a crítica é visual e redesenhamos.
