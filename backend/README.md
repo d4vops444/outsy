@@ -24,8 +24,27 @@ go -C backend test ./...             # tests
 go -C backend vet ./...              # static checks
 gofmt -l backend                     # must print nothing
 go -C backend run golang.org/x/vuln/cmd/govulncheck@latest ./...
-go -C backend build -o bin/api.exe ./cmd/api   # compiled binary (bin/ is git-ignored)
+go -C backend build -o bin/api ./cmd/api   # compiled binary (bin/ is git-ignored; add .exe on Windows)
 ```
+
+### Windows with Smart App Control
+
+Smart App Control blocks the unsigned binaries that `go run` and `go test` build in a temp folder, and it has no per-folder exceptions. Run the same commands in the official Go image instead (PowerShell, repository root). The two named volumes keep the module and build caches between runs.
+
+```powershell
+# tests, formatting and static checks
+docker run --rm -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27.4 sh -c '! gofmt -l . | grep . && go vet ./... && go test ./... -v'
+
+# vulnerability check
+docker run --rm -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27.4 go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+# start the API on 127.0.0.1:8080 (Ctrl+C to stop)
+docker run --rm -it --init -p 127.0.0.1:8080:8080 -e API_ADDR=0.0.0.0:8080 -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27.4 sh -c "go build -o /tmp/api ./cmd/api && exec /tmp/api"
+```
+
+- `API_ADDR=0.0.0.0:8080`: inside a container `127.0.0.1` is the container's own loopback; `-p 127.0.0.1:8080:8080` keeps the port closed to the network.
+- `--init`: a process running as PID 1 ignores signals it has no handler for, so a second Ctrl+C would be lost. `--init` makes a tiny init (tini) PID 1 and forwards signals to the API.
+- The image tag matches the `go` line in `go.mod`: the official image sets `GOTOOLCHAIN=local`, so an older image fails instead of downloading the right Go.
 
 ```sh
 curl -i http://127.0.0.1:8080/healthz   # 200 {"status":"ok"}

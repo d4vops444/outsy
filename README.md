@@ -74,15 +74,7 @@ docker compose -f infra/docker-compose.yml up -d --wait
 
 This starts PostgreSQL + PostGIS on `127.0.0.1:15432`. More commands in [`infra/README.md`](infra/README.md).
 
-Run the API, then open `http://127.0.0.1:8080/healthz`:
-
-```powershell
-docker run --rm -it -p 127.0.0.1:8080:8080 -e API_ADDR=0.0.0.0:8080 `
-  -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build `
-  -w /src golang:1.27 sh -c "go build -o /tmp/api ./cmd/api && exec /tmp/api"
-```
-
-Go runs in Docker because Windows Smart App Control blocks the unsigned binaries that `go run` and `go test` build. With a local Go toolchain (version in [`backend/go.mod`](backend/go.mod)) and no such policy, `go -C backend run ./cmd/api` does the same. Details in [`backend/README.md`](backend/README.md).
+Run the API (Go, version in [`backend/go.mod`](backend/go.mod)) with `go -C backend run ./cmd/api`, then open `http://127.0.0.1:8080/healthz`. On Windows with Smart App Control, run Go in Docker instead: see [`backend/README.md`](backend/README.md#windows-with-smart-app-control).
 
 ## How it's built
 
