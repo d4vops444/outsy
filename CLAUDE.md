@@ -84,9 +84,10 @@ docs/                produto, guia, design, adr/, security/, aprendizagem/
 - `docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy`: consola SQL dentro do container (não usa a porta)
 - `docker compose -f infra/docker-compose.yml down`: para a stack (os dados ficam)
 - `docker compose -f infra/docker-compose.yml down -v`: para e **apaga os dados** (necessário depois de mudar `POSTGRES_USER/DB/PASSWORD`; a porta não precisa)
-- `go -C backend run ./cmd/api`: arranca a API em `127.0.0.1:8080` (config: `API_ADDR`, `LOG_LEVEL`, `LOG_FORMAT`; ver `backend/README.md`)
-- `go -C backend test ./...`: testes Go
-- `go -C backend vet ./...` e `gofmt -l backend` (não pode imprimir nada): análise e formatação
+- **O Go corre em Docker no PC do David (PowerShell, na raiz).** O Smart App Control do Windows bloqueia os `.exe` sem assinatura que o `go test` e o `go run` compilam numa pasta temporária, e não aceita exceções. Os volumes `outsy-gomod` e `outsy-gocache` guardam os módulos e a cache de build entre execuções. Onde não há SAC (Linux, macOS, CI), `go -C backend <comando>` é equivalente.
+- `docker run --rm -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27 go test ./... -v`: testes Go
+- `docker run --rm -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27 sh -c "gofmt -l . && go vet ./..."`: formatação (não pode listar ficheiros) e análise
+- `docker run --rm -it -p 127.0.0.1:8080:8080 -e API_ADDR=0.0.0.0:8080 -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27 sh -c "go build -o /tmp/api ./cmd/api && exec /tmp/api"`: arranca a API em `127.0.0.1:8080` (Ctrl+C para parar). Dentro do container tem de ouvir em `0.0.0.0`; o `-p 127.0.0.1:` mantém-na fechada à rede. O `exec` põe a API como PID 1 para receber o Ctrl+C e o SIGTERM (o `go run` como PID 1 não os passa). Config: `API_ADDR`, `LOG_LEVEL`, `LOG_FORMAT` (`-e VAR=valor`), ver `backend/README.md`
 - (lint e migrações: a definir)
 
 ## Segurança (não negociável)
