@@ -62,6 +62,17 @@ infra/           Docker Compose, Caddy, Valhalla, tiles
 docs/            product, guide, ADRs, security (in Portuguese)
 ```
 
+## Getting started
+
+Requires Docker (Docker Desktop on Windows/macOS). From the repo root:
+
+```powershell
+Copy-Item infra/.env.example infra/.env   # then set POSTGRES_PASSWORD in infra/.env
+docker compose -f infra/docker-compose.yml up -d --wait
+```
+
+This starts PostgreSQL + PostGIS on `127.0.0.1:15432`. More commands in [`infra/README.md`](infra/README.md).
+
 ## How it's built
 
 Outsy is built with [Claude Code](https://claude.com/claude-code) subagents, one per area (architect, backend, web, AI, infra/CI, code review, security review). Each agent only reads and writes what it needs: a Node hook ([`.claude/hooks/scope_guard.mjs`](.claude/hooks/scope_guard.mjs), rules in [`scopes.json`](.claude/hooks/scopes.json)) blocks everything else and fails closed. Agents are defined in [`.claude/agents/`](.claude/agents/) and the working rules in [`CLAUDE.md`](CLAUDE.md).

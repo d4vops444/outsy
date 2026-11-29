@@ -78,7 +78,12 @@ docs/                produto, guia, design, adr/, security/, aprendizagem/
 
 > A preencher na Fase 0, à medida que cada comando existir. Mantém esta lista atualizada.
 
-- `docker compose -f infra/docker-compose.yml up -d`: levanta a stack local
+- `Copy-Item infra/.env.example infra/.env`: uma vez; depois define `POSTGRES_PASSWORD` no `infra/.env`
+- `docker compose -f infra/docker-compose.yml up -d --wait`: levanta a stack local e espera pelo healthcheck
+- `docker compose -f infra/docker-compose.yml ps`: estado dos serviços (o `db` tem de estar `healthy`)
+- `docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy`: consola SQL (Postgres em `127.0.0.1:15432`)
+- `docker compose -f infra/docker-compose.yml down`: para a stack (os dados ficam)
+- `docker compose -f infra/docker-compose.yml down -v`: para e **apaga os dados** (necessário depois de mudar `POSTGRES_*`)
 - (testes, lint e migrações: a definir)
 
 ## Segurança (não negociável)
