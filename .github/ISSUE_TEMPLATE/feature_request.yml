@@ -1,0 +1,24 @@
+name: Feature request
+description: An idea or a problem Outsy could solve.
+labels: ["feat"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security issue?** Don't file it here: use [private reporting](https://github.com/d4vops444/outsy/security/advisories/new).
+        Scope follows the phases in [`docs/produto.md`](https://github.com/d4vops444/outsy/blob/main/docs/produto.md); ideas outside the current phase are kept for later.
+        **Never paste** your location, home address, tokens or other personal data.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered

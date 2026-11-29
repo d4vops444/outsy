@@ -206,22 +206,24 @@ flowchart TD
 
 Um guia de bolso e um mapa de papel, não um dashboard.
 
-- **Referência local sem cliché:** em vez do azulejo, usamos as **marcas dos trilhos pedestres** (PR em amarelo e vermelho, GR em branco e vermelho). Funciona porque cada plano é um percurso. As duas riscas servem de divisor, de marcador de paragem no mapa e de animação de carregamento.
-- **O plano como bilhete:** cada plano é um cartão tipo bilhete de comboio ou folha de roteiro, com as horas à esquerda em letra mono e uma linha do tempo vertical desenhada com o traço do trilho.
+- **Referência local sem cliché:** em vez do azulejo, usamos as **marcas dos trilhos pedestres** (PR em amarelo e vermelho, GR em branco e vermelho). Funciona porque cada plano é um percurso. As duas riscas aparecem **só no pin de paragem do mapa**; não servem de divisor nem de decoração.
+- **O plano como bilhete:** cada plano é um cartão tipo bilhete de comboio ou folha de roteiro, com as horas à esquerda em letra mono e uma linha do tempo vertical.
 - **Mapa:** fundo dessaturado, cor de papel; só o nosso percurso tem cor.
 
-### Paleta (proposta, contraste medido)
+### Paleta: lobo-ibérico (proposta, contraste medido)
 
-| Nome | Hex | Uso | Contraste |
+Inspirada no lobo: os olhos âmbar, a pelagem fulva e cinzenta, o focinho escuro, a neve e o mato do Gerês.
+
+| Nome | Hex | Uso | Contraste (WCAG) |
 |---|---|---|---|
-| Papel | `#F3EEE4` | Fundo (modo claro) | — |
-| Tinta | `#1A1A18` | Texto principal | 15,1 : 1 sobre papel ✅ |
-| Grafite | `#5B5A55` | Texto secundário | 6,0 : 1 sobre papel ✅ |
-| Vermelho trilho | `#C8102E` | Ações, percurso | 5,1 : 1 sobre papel ✅ |
-| Amarelo trilho | `#F2B705` | **Só preenchimentos e marcadores, nunca texto** | 1,6 : 1 sobre papel ❌ |
-| Verde mata | `#2F5D50` | Natureza no mapa, estados "ok" | 6,5 : 1 sobre papel ✅ |
-| Noite | `#12130F` | Fundo (modo escuro) | papel sobre noite: 16,1 : 1 ✅ |
-| Vermelho noite | `#E5484D` | Vermelho no modo escuro (o `#C8102E` só dá 3,2 : 1) | 4,8 : 1 sobre noite ✅ |
+| Neve | `#F6F3EE` | Fundo (modo claro) | — |
+| Carvão | `#1A1817` | Texto principal; fundo do modo escuro | 16,0 : 1 sobre neve ✅ |
+| Granito | `#57524C` | Texto secundário | 6,98 : 1 sobre neve ✅ (AA; não chega a AAA) |
+| Âmbar | `#F5A623` | Cor principal (botões, seleção). **Só com texto Carvão por cima; nunca como texto sobre fundo claro. Seleção e foco nunca só pela cor: contorno Carvão** | carvão sobre âmbar: 8,7 : 1 ✅ · âmbar sobre neve: 1,8 : 1 ❌ · granito sobre âmbar: 3,8 : 1 ❌ |
+| Fulvo | `#8A5226` | Destaques | 5,7 : 1 sobre neve ✅ |
+| Musgo | `#2F6B4F` | Natureza no mapa, estados "ok" (sempre com ícone ou texto, nunca só pela cor) | 5,7 : 1 sobre neve ✅ |
+
+**Modo escuro (fundo Carvão):** Neve como texto (16,0 : 1 ✅) e Âmbar como texto ou acento (8,7 : 1 ✅). Fulvo (2,8 : 1), Musgo (2,8 : 1) e Granito (2,3 : 1) **falham** sobre Carvão e precisam de variantes mais claras (ver secção 18).
 
 ### Tipografia (proposta, todas gratuitas)
 
@@ -254,7 +256,7 @@ PT-PT, a tratar por tu, frases curtas e humor seco. Exemplos:
 - **Do Norte:** vive no Gerês e em Montesinho, por isso dá identidade ibérica a uma app em inglês.
 - **Explorador:** percorre dezenas de km e conhece o território todo, que é o que a app faz por ti.
 - **Anda em alcateia:** encaixa nos planos de grupo ("chama a alcateia").
-- **Ícone:** a silhueta da cabeça com as orelhas lê-se bem em tamanho pequeno. As riscas dos trilhos podem aparecer como detalhe.
+- **Ícone:** a silhueta da cabeça com as orelhas lê-se bem em tamanho pequeno.
 - **Tom:** curioso e simpático, nunca agressivo; nada de lobo mau.
 - **Onde aparece:** estados vazios, onboarding, carregamentos e o conteúdo semanal ("o Outsy encontrou 3 planos para este sábado"). **Nunca** como um chat a falar contigo.
 - **Nome da mascote:** por decidir.
@@ -374,7 +376,7 @@ outsy/
   - Integração com Postgres + PostGIS reais (testcontainers)
   - E2E com Playwright nos fluxos principais: gerar plano, partilhar, modo offline. Correm em PC **e** em viewport de telemóvel
   - **Evals da IA:** conjunto fixo de pedidos com os resultados esperados, a correr no CI. Um prompt alterado tem de passar nos evals
-- **Acessibilidade:** WCAG 2.2 AA, contraste (cuidado com o amarelo), navegação por teclado no PC, alvos de toque com pelo menos 44 px no telemóvel.
+- **Acessibilidade:** WCAG 2.2 AA, contraste (cuidado com o âmbar), navegação por teclado no PC, alvos de toque com pelo menos 44 px no telemóvel.
 - **Observabilidade:** logs estruturados (`slog`), métricas e traces com OpenTelemetry, erros com contexto mas sem dados pessoais.
 - **Definição de "feito":** testes, lint e checks de segurança verdes, funciona no PC e no telemóvel, documentação e ADR atualizados.
 - **Na dúvida sobre como algo deve funcionar: perguntar, não assumir.** Se ninguém souber, vai para as perguntas em aberto.
@@ -492,6 +494,7 @@ As regras para o Claude Code estão no `CLAUDE.md` na raiz do repositório, e o 
 5. **O login fazemo-lo nós em Go (link mágico + passkeys) ou usamos um serviço self-hosted, por exemplo o Ory Kratos?** Feito por nós mostra mais no portfólio mas tem mais risco; um serviço é mais seguro e mais rápido. A minha proposta é usar o serviço e aprender com ele.
 6. **Conheces boas fontes de eventos no Norte (câmaras, associações, páginas) que já uses?** Se sim, começamos por essas; se não, faço o levantamento das agendas municipais do Norte.
 7. **Quantas horas por semana contas dar a isto?** Isso define o tamanho das fases: com menos de 5 h, o MVP fica sem isócronas e sem edição; com 10 h ou mais, fica como está.
+8. **Paleta no modo escuro e cor de erro.** Fulvo, Musgo e Granito não chegam a 4,5 : 1 sobre Carvão: que variantes claras usamos? E a paleta nova não tem vermelho: que cor marca erros e ações destrutivas? E falta o hex das riscas do pin e a cor do percurso, com contorno Carvão para cumprir 3:1 (WCAG 1.4.11). Proposta: decidir os dois com a skill frontend-design, no `docs/design.md`.
 
 ---
 

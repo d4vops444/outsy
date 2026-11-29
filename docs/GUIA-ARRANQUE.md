@@ -312,11 +312,12 @@ Screens:
 6. Desktop (1440px): large map and timeline side by side, comparing 2 plans.
 
 Identity ("field notebook / pocket guide", not a dashboard):
-- Background paper #F3EEE4, ink text #1A1A18, secondary #5B5A55,
-  trail red #C8102E for actions, trail yellow #F2B705 only for markers (never text),
-  forest green #2F5D50 for nature. Dark mode background #12130F.
+- Iberian-wolf palette: background snow #F6F3EE, charcoal text #1A1817, granite secondary #57524C,
+  amber #F5A623 as the primary colour (only with charcoal text on it, never as text on light
+  backgrounds), tawny #8A5226 for highlights, moss #2F6B4F for nature. Dark mode background #1A1817.
 - Type: Newsreader (headings), Atkinson Hyperlegible (body), IBM Plex Mono (times, km, €).
-- Graphic motif: the two-stripe marks of hiking trails (yellow/red) as dividers and map pins.
+- Graphic motif: the two-stripe marks of hiking trails, only on map stop pins (stripe and route
+  colours are still open: question 8 in docs/produto.md).
 - Map: desaturated paper-like base, only our route in colour.
 - Mascot: an Iberian wolf, simple line drawing, curious and friendly, never aggressive;
   appears only in empty states and onboarding.
@@ -411,6 +412,7 @@ Se colares as transcrições (ou os pontos-chave), atualizo esta secção com o 
 ## 12. Perguntas em aberto (deste guia)
 
 1. **Repositório público com "todos os direitos reservados"?** Proposta: público desde já. No GitHub grátis, a proteção de branches só existe em repos públicos, e o push protection e as Actions são grátis neles. No README diz-se que o código está público como portfólio. Se preferires privado, perdes essas proteções até mudares; nesse caso o gitleaks no pre-commit passa a ser obrigatório.
+   **Resolvida (29 nov 2026):** repositório público; código sob FSL-1.1-ALv2 (ver [ADR 0001](adr/0001-licenca-do-codigo.md)).
 2. **O ECC está instalado como plugin ou à mão no `~/.claude`?** Se for plugin, desativa-se por projeto em 2 cliques; se for manual, aplica-se a tudo e vemos juntos como isolar.
 3. **O ponytail em "lite" chega?** Se depois de uns dias achares que o código continua a crescer demais, sobe para "full"; se cortar coisas que querias aprender, desliga-o nas sessões de aprendizagem.
 4. **O Gemini dá-te imagens ou também HTML?** Com HTML dá para pegar logo no código e corrigi-lo; com imagens, a crítica é visual e redesenhamos.
