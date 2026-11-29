@@ -29,8 +29,10 @@ O código é licenciado sob FSL-1.1-ALv2 (Functional Source License), com licenc
 
 ## Consequências
 
-- README e posts: "source-available", não "open source". O GitHub mostra a licença como "Other".
-- O texto do LICENSE é o oficial da FSL-1.1-ALv2, copiado palavra por palavra; só se preenchem
-  o ano e o licenciante.
+- README e posts: "source-available", não "open source". No GitHub, a licença deve aparecer
+  como "Other"; confirma-se depois do merge com `gh repo view --json licenseInfo`.
+- O texto do LICENSE é o oficial da FSL-1.1-ALv2, copiado palavra por palavra de
+  `getsentry/fsl.software`, ficheiro `FSL-1.1-ALv2.template.md` @ commit `dba73c4`; só se
+  preenchem o ano e o licenciante.
 - Contribuições externas: por agora não se aceitam; se um dia se aceitarem, decidir DCO ou CLA.
 - Rever esta decisão antes da beta fechada, ou se o projeto passar a aceitar contribuições.

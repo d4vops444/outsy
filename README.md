@@ -66,7 +66,7 @@ docs/            product, guide, ADRs, security (in Portuguese)
 
 Outsy is built with [Claude Code](https://claude.com/claude-code) subagents, one per area (architect, backend, web, AI, infra/CI, code review, security review). Each agent only reads and writes what it needs: a Node hook ([`.claude/hooks/scope_guard.mjs`](.claude/hooks/scope_guard.mjs), rules in [`scopes.json`](.claude/hooks/scopes.json)) blocks everything else and fails closed. Agents are defined in [`.claude/agents/`](.claude/agents/) and the working rules in [`CLAUDE.md`](CLAUDE.md).
 
-It's a guardrail, not a vault: it covers file tools, while shell access has known gaps (tracked in #10). Every change still goes through plan → implementation → review, and a human pushes.
+It's a guardrail, not a vault: it covers file tools and restricts shell commands, but shell access has known gaps (tracked in [#10](https://github.com/d4vops444/outsy/issues/10)). Every change still goes through plan → implementation → review, and a human pushes.
 
 ## Security
 
@@ -78,10 +78,10 @@ Issues are welcome. Code contributions are not being accepted yet.
 
 ## License
 
-[Functional Source License 1.1, Apache 2.0 future license](LICENSE) (FSL-1.1-ALv2): source-available. You can read, run and modify the code for any purpose except a competing commercial product; each version becomes Apache-2.0 two years after it is published. Why: [ADR 0001](docs/adr/0001-licenca-do-codigo.md).
+[Functional Source License 1.1, Apache 2.0 future license](LICENSE) (FSL-1.1-ALv2): source-available. You can read, run and modify the code for any purpose except offering it to others as a competing commercial product or service; each version becomes Apache-2.0 two years after it is published. Why: [ADR 0001](docs/adr/0001-licenca-do-codigo.md).
 
 ---
 
 ## Resumo em português
 
-O Outsy começa pelo teu tempo livre (quando estás livre, até onde vais e quanto queres gastar) e devolve planos concretos para o fim de semana, para as pontes e para as viagens, a começar pelo Norte de Portugal. Está na Fase 0 (fundações). A documentação de produto, o guia e as decisões (ADR) estão em português, em [`docs/`](docs/).
+O Outsy começa pelo teu tempo livre (quando estás livre, até onde vais e quanto queres gastar) e devolve planos concretos para o fim de semana, para as pontes e para as viagens, a começar por Portugal. Está na Fase 0 (fundações). A documentação de produto, o guia e as decisões (ADR) estão em português, em [`docs/`](docs/).

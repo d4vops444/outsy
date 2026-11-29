@@ -316,7 +316,8 @@ Identity ("field notebook / pocket guide", not a dashboard):
   amber #F5A623 as the primary colour (only with charcoal text on it, never as text on light
   backgrounds), tawny #8A5226 for highlights, moss #2F6B4F for nature. Dark mode background #1A1817.
 - Type: Newsreader (headings), Atkinson Hyperlegible (body), IBM Plex Mono (times, km, €).
-- Graphic motif: the two-stripe marks of hiking trails (yellow/red), only on map stop pins.
+- Graphic motif: the two-stripe marks of hiking trails, only on map stop pins (stripe and route
+  colours are still open: question 8 in docs/produto.md).
 - Map: desaturated paper-like base, only our route in colour.
 - Mascot: an Iberian wolf, simple line drawing, curious and friendly, never aggressive;
   appears only in empty states and onboarding.

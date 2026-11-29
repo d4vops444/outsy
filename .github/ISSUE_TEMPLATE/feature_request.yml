@@ -5,6 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
+        **Security issue?** Don't file it here: use [private reporting](https://github.com/d4vops444/outsy/security/advisories/new).
         Scope follows the phases in [`docs/produto.md`](https://github.com/d4vops444/outsy/blob/main/docs/produto.md); ideas outside the current phase are kept for later.
         **Never paste** your location, home address, tokens or other personal data.
   - type: textarea

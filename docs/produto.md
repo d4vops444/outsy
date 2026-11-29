@@ -218,10 +218,10 @@ Inspirada no lobo: os olhos âmbar, a pelagem fulva e cinzenta, o focinho escuro
 |---|---|---|---|
 | Neve | `#F6F3EE` | Fundo (modo claro) | — |
 | Carvão | `#1A1817` | Texto principal; fundo do modo escuro | 16,0 : 1 sobre neve ✅ |
-| Granito | `#57524C` | Texto secundário | 7,0 : 1 sobre neve ✅ |
-| Âmbar | `#F5A623` | Cor principal (botões, seleção). **Só com texto Carvão por cima; nunca como texto sobre fundo claro** | carvão sobre âmbar: 8,7 : 1 ✅ · âmbar sobre neve: 1,8 : 1 ❌ · granito sobre âmbar: 3,8 : 1 ❌ |
+| Granito | `#57524C` | Texto secundário | 6,98 : 1 sobre neve ✅ (AA; não chega a AAA) |
+| Âmbar | `#F5A623` | Cor principal (botões, seleção). **Só com texto Carvão por cima; nunca como texto sobre fundo claro. Seleção e foco nunca só pela cor: contorno Carvão** | carvão sobre âmbar: 8,7 : 1 ✅ · âmbar sobre neve: 1,8 : 1 ❌ · granito sobre âmbar: 3,8 : 1 ❌ |
 | Fulvo | `#8A5226` | Destaques | 5,7 : 1 sobre neve ✅ |
-| Musgo | `#2F6B4F` | Natureza no mapa, estados "ok" | 5,7 : 1 sobre neve ✅ |
+| Musgo | `#2F6B4F` | Natureza no mapa, estados "ok" (sempre com ícone ou texto, nunca só pela cor) | 5,7 : 1 sobre neve ✅ |
 
 **Modo escuro (fundo Carvão):** Neve como texto (16,0 : 1 ✅) e Âmbar como texto ou acento (8,7 : 1 ✅). Fulvo (2,8 : 1), Musgo (2,8 : 1) e Granito (2,3 : 1) **falham** sobre Carvão e precisam de variantes mais claras (ver secção 18).
 
@@ -494,7 +494,7 @@ As regras para o Claude Code estão no `CLAUDE.md` na raiz do repositório, e o 
 5. **O login fazemo-lo nós em Go (link mágico + passkeys) ou usamos um serviço self-hosted, por exemplo o Ory Kratos?** Feito por nós mostra mais no portfólio mas tem mais risco; um serviço é mais seguro e mais rápido. A minha proposta é usar o serviço e aprender com ele.
 6. **Conheces boas fontes de eventos no Norte (câmaras, associações, páginas) que já uses?** Se sim, começamos por essas; se não, faço o levantamento das agendas municipais do Norte.
 7. **Quantas horas por semana contas dar a isto?** Isso define o tamanho das fases: com menos de 5 h, o MVP fica sem isócronas e sem edição; com 10 h ou mais, fica como está.
-8. **Paleta no modo escuro e cor de erro.** Fulvo, Musgo e Granito não chegam a 4,5 : 1 sobre Carvão: que variantes claras usamos? E a paleta nova não tem vermelho: que cor marca erros e ações destrutivas? Proposta: decidir os dois com a skill frontend-design, no `docs/design.md`.
+8. **Paleta no modo escuro e cor de erro.** Fulvo, Musgo e Granito não chegam a 4,5 : 1 sobre Carvão: que variantes claras usamos? E a paleta nova não tem vermelho: que cor marca erros e ações destrutivas? E falta o hex das riscas do pin e a cor do percurso, com contorno Carvão para cumprir 3:1 (WCAG 1.4.11). Proposta: decidir os dois com a skill frontend-design, no `docs/design.md`.
 
 ---
 
