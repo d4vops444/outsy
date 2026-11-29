@@ -1,0 +1,36 @@
+openapi: 3.1.1
+info:
+  title: Outsy API
+  version: 0.1.0
+  license:
+    name: FSL-1.1-ALv2
+    identifier: FSL-1.1-ALv2
+servers:
+  - url: http://127.0.0.1:8080
+    description: Local development
+paths:
+  /healthz:
+    get:
+      operationId: getHealthz
+      summary: Liveness check
+      description: >-
+        Reports that the process is up and answering. It does not check the
+        database (that is readiness) and exposes nothing internal.
+      tags: [ops]
+      responses:
+        "200":
+          description: The API is alive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ok]

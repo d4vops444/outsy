@@ -84,7 +84,10 @@ docs/                produto, guia, design, adr/, security/, aprendizagem/
 - `docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy`: consola SQL dentro do container (não usa a porta)
 - `docker compose -f infra/docker-compose.yml down`: para a stack (os dados ficam)
 - `docker compose -f infra/docker-compose.yml down -v`: para e **apaga os dados** (necessário depois de mudar `POSTGRES_USER/DB/PASSWORD`; a porta não precisa)
-- (testes, lint e migrações: a definir)
+- `go -C backend run ./cmd/api`: arranca a API em `127.0.0.1:8080` (config: `API_ADDR`, `LOG_LEVEL`, `LOG_FORMAT`; ver `backend/README.md`)
+- `go -C backend test ./...`: testes Go
+- `go -C backend vet ./...` e `gofmt -l backend` (não pode imprimir nada): análise e formatação
+- (lint e migrações: a definir)
 
 ## Segurança (não negociável)
 
