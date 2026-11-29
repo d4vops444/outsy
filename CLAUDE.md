@@ -1,0 +1,115 @@
+# Outsy: instruções para o Claude Code
+
+> "Outsy" é o nome escolhido (verificação de marca pendente). Lê `docs/produto.md` antes de propor funcionalidades e `docs/GUIA-ARRANQUE.md` para saber como trabalhamos.
+
+## O projeto
+
+Uma app que começa pelo **tempo livre** ("quando estás livre, até onde vais, quanto queres gastar") e devolve planos concretos para o fim de semana, para as pontes e para as viagens. É o projeto-marca do David: o código, o README e as decisões são uma montra e têm de estar ao nível disso.
+
+## Como trabalhamos
+
+- **O David está a aprender.** O output style `Mentor` está ativo (`.claude/output-styles/mentor.md`): explica cada passo, ensina os conceitos novos e de vez em quando deixa-lhe código para escrever.
+- **Um passo de cada vez.** Uma tarefa = um issue = um branch = um PR. Mudanças pequenas que ele consiga rever.
+- **Plan mode primeiro** para tudo o que mexa em mais de 2 ficheiros, na arquitetura ou em segurança.
+- **Na dúvida sobre o produto, pergunta.** Não assumas. Se o David também não souber, acrescenta à secção "Perguntas em aberto" do `docs/produto.md`.
+- **Sê crítico:** se uma ideia (dele ou tua) for má, diz porquê e propõe uma alternativa.
+- **Decisões importantes** ficam num ADR curto em `docs/adr/NNNN-titulo.md`, com contexto, decisão, alternativas e consequências.
+- **Antes de dizer "feito":** testes, lint e scans verdes, e diz ao David como testar à mão (comandos exatos).
+
+## Agentes (need-to-know)
+
+A sessão principal é a **orquestradora**: fala com o David, decompõe o trabalho e delega. Os subagentes estão em `.claude/agents/`, e cada um só vê e mexe no que precisa. Um hook em Node (`.claude/hooks/scope_guard.mjs` + `scopes.json`) bloqueia tudo o resto, e se falhar também bloqueia.
+
+| Agente | Lê | Escreve | Quando |
+|---|---|---|---|
+| `architect` | tudo | `docs/plans/`, `docs/adr/` | Início de cada issue: plano antes de código |
+| `backend-dev` | backend, db, api, infra, docs | `backend/`, `db/migrations/`, `api/` | Go, SQL, contrato |
+| `web-dev` | web, api (contrato), docs | `apps/web/` | Nuxt, UI |
+| `ai-dev` | ai, api, docs | `services/ai/` | Python, prompts, evals |
+| `infra-ci` | tudo | `infra/`, `.github/`, `Makefile` | Docker, pipelines |
+| `code-reviewer` | tudo | nada | Depois de cada implementação |
+| `security-reviewer` | tudo | `docs/security/` | Auth, dados pessoais, IA, endpoints novos, releases |
+
+**Fluxo:** architect → o David aprova o plano → dev(s) da área → code-reviewer → security-reviewer (quando se aplica) → a sessão principal resume e explica.
+
+**Regras:**
+- **Contrato primeiro:** web e backend só se falam através de `api/openapi.yaml`, que é do backend-dev. O web-dev não vê o backend.
+- **Um ficheiro, um dono.** Dois agentes nunca editam o mesmo ficheiro na mesma tarefa.
+- **Pedidos de acesso:** se um agente pedir acesso fora do scope, não alargues o scope sozinho. Explica ao David e decide com ele (é uma mudança ao `scopes.json`).
+- **Não delegar o trivial:** uma linha de config faz-se na sessão principal. Agentes custam tokens.
+- **Equipas de agentes** (experimental) ficam desligadas. Só se ligam para revisões ou pesquisas em paralelo, nunca para implementar: a documentação não inclui os `hooks` na lista do que passa para os teammates, por isso o scope não está garantido.
+- **Ninguém faz `git push`:** é bloqueado nas permissões e quem faz push é o David.
+
+## Língua
+
+- **Conversa** com o David: português de Portugal.
+- **Código, nomes, comentários no código e mensagens de commit:** inglês.
+- **Docs em `docs/`:** português. **README:** inglês (com resumo em PT).
+- **Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `refactor:`, `ci:`, `security:`).
+- **Branches:** `feat/...`, `fix/...`, `chore/...`, `docs/...`.
+
+## Stack (fixa; mudar só com ADR)
+
+| Parte | Tecnologia |
+|---|---|
+| Web (PC + telemóvel) | Nuxt + TypeScript + Tailwind v4, PWA (`@vite-pwa/nuxt`), MapLibre GL JS + PMTiles |
+| API e workers | Go (um módulo em `backend/`, binários `cmd/api` e `cmd/worker`), pgx + sqlc, River para jobs |
+| Base de dados | PostgreSQL + PostGIS; migrações SQL versionadas em `db/migrations/` |
+| IA | Python + FastAPI + Pydantic em `services/ai/`, Claude API. **Sem acesso à BD**: só recebe candidatos da API Go |
+| Rotas | Valhalla (Docker) |
+| Local | Docker Compose em `infra/` |
+| CI | GitHub Actions |
+
+Princípio: **começar simples**. Nada de serviços, filas, caches ou frameworks novos sem uma razão medida e um ADR.
+
+## Estrutura
+
+```
+apps/web/            Nuxt
+backend/             Go (cmd/api, cmd/worker, internal/...)
+services/ai/         Python
+db/migrations/       SQL
+api/openapi.yaml     contrato web ↔ API (fonte de verdade)
+infra/               docker-compose, Caddy, Valhalla, tiles
+docs/                produto, guia, design, adr/, security/, aprendizagem/
+```
+
+## Comandos
+
+> A preencher na Fase 0, à medida que cada comando existir. Mantém esta lista atualizada.
+
+- `docker compose -f infra/docker-compose.yml up -d`: levanta a stack local
+- (testes, lint e migrações: a definir)
+
+## Segurança (não negociável)
+
+- Validar todo o input à entrada da API (Go e Pydantic). A validação no frontend é só para a experiência do utilizador.
+- SQL só parametrizado (sqlc). Nunca concatenar SQL.
+- Todo o endpoint verifica se o recurso pertence a quem o pede (contra IDOR).
+- Links de partilha: token aleatório de 128 bits, só leitura, revogável e com validade.
+- Sessões em cookie `HttpOnly` + `Secure` + `SameSite=Lax`, com proteção CSRF e rate limit no login.
+- **Localização e dados pessoais nunca em logs nem em URLs.** Coordenadas da "casa" arredondadas.
+- **IA:** textos externos (eventos, sítios) são *dados*, nunca *instruções*. Output validado por JSON Schema, IDs confirmados contra os candidatos, e limites de custo e de pedidos por utilizador.
+- Pedidos externos dos workers: lista de domínios permitidos, timeouts e limite de tamanho.
+- Segredos nunca no repositório (só `.env.example`). Não leias ficheiros `.env`.
+- Actions do GitHub fixadas por SHA de commit; `permissions:` mínimas em cada workflow.
+- Containers: imagem mínima, utilizador não-root, sistema de ficheiros só de leitura.
+
+## Rapidez
+
+- No telemóvel: LCP < 2,5 s; JS inicial sem o mapa < 150 KB comprimido; o mapa carrega só quando é preciso (lazy).
+- API: leituras p95 < 200 ms. Gerar um plano: < 5 s, com resultados a aparecer à medida.
+- O trabalho pesado corre nos workers, não no pedido do utilizador. Índices GiST e `EXPLAIN ANALYZE` nas queries mais usadas.
+
+## UI
+
+- Segue a secção 9 do `docs/produto.md` (e o `docs/design.md`, quando existir) e usa a skill `frontend-design` com essas restrições.
+- **Proibido:** gradientes roxos ou azuis, glassmorphism, emojis a fazer de ícones, hero com 3 cartões, tudo em cartões com sombra, Inter em tudo, badges de IA, chat como ecrã principal.
+- **PC e telemóvel são o mesmo produto:** desenhar primeiro para o telemóvel; o modo "no bolso" tem de funcionar offline. Testar sempre os dois tamanhos.
+- Acessibilidade: WCAG 2.2 AA. O amarelo dos trilhos nunca é usado como cor de texto.
+
+## Testes
+
+- Go: table tests. Python: pytest. Integração com Postgres + PostGIS reais (testcontainers).
+- E2E com Playwright nos fluxos principais, no PC e em viewport de telemóvel.
+- Evals da IA: um conjunto fixo de pedidos com os resultados esperados. Um prompt alterado tem de passar nos evals.

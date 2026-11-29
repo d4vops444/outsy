@@ -1,0 +1,8 @@
+# Finais de linha LF no repositório, mesmo a trabalhar em Windows.
+# Os scripts e os Dockerfiles partem em Linux (CI, containers) se tiverem CRLF.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.pbf binary
+*.pmtiles binary

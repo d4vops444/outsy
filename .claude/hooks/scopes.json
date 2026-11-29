@@ -1,0 +1,37 @@
+{
+  "architect": {
+    "read": ["*"],
+    "write": ["docs/plans/", "docs/adr/"],
+    "bash": ["git status", "git log", "git diff", "git show", "ls", "tree"]
+  },
+  "backend-dev": {
+    "read": ["backend/", "db/", "api/", "infra/", "docs/", "CLAUDE.md", "graphify-out/"],
+    "write": ["backend/", "db/migrations/", "api/"],
+    "bash": "any"
+  },
+  "web-dev": {
+    "read": ["apps/web/", "api/", "docs/", "CLAUDE.md", "graphify-out/"],
+    "write": ["apps/web/"],
+    "bash": "any"
+  },
+  "ai-dev": {
+    "read": ["services/ai/", "api/", "docs/", "CLAUDE.md", "graphify-out/"],
+    "write": ["services/ai/"],
+    "bash": "any"
+  },
+  "infra-ci": {
+    "read": ["*"],
+    "write": ["infra/", ".github/", "Makefile"],
+    "bash": "any"
+  },
+  "code-reviewer": {
+    "read": ["*"],
+    "write": [],
+    "bash": ["git status", "git diff", "git log", "git show", "go vet", "go test", "golangci-lint", "npm run lint", "npm run test", "npm run typecheck", "uv run pytest", "uv run ruff"]
+  },
+  "security-reviewer": {
+    "read": ["*"],
+    "write": ["docs/security/"],
+    "bash": ["git status", "git diff", "git log", "git show", "gitleaks", "govulncheck", "osv-scanner", "trivy", "npm audit", "uv run pip-audit"]
+  }
+}

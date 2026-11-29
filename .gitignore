@@ -1,0 +1,43 @@
+# Segredos e ambiente (nunca no repositório; usa .env.example)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Claude Code: definições locais e pessoais (o settings.json do projeto vai para o git)
+.claude/settings.local.json
+
+# Go
+backend/bin/
+*.test
+*.out
+coverage.*
+
+# Node / Nuxt
+node_modules/
+.nuxt/
+.output/
+dist/
+.cache/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Dados pesados (extratos OSM, tiles, dados do Valhalla)
+data/
+*.osm.pbf
+*.pmtiles
+
+# Sistema e editor
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+
+# graphify: grafo gerado localmente (ver GUIA-ARRANQUE, secção 4)
+graphify-out/
