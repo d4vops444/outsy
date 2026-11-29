@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
 	"strconv"
@@ -25,7 +24,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if v := getenv("API_ADDR"); v != "" {
 		_, port, err := net.SplitHostPort(v)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("API_ADDR must be host:port: %w", err))
+			errs = append(errs, errors.New("API_ADDR must be host:port"))
 		} else if n, err := strconv.Atoi(port); err != nil || n < 0 || n > 65535 {
 			errs = append(errs, errors.New("API_ADDR port must be a number from 0 to 65535"))
 		} else {
@@ -50,5 +49,8 @@ func loadConfig(getenv func(string) string) (config, error) {
 		}
 	}
 
-	return cfg, errors.Join(errs...)
+	if len(errs) > 0 {
+		return config{}, errors.Join(errs...)
+	}
+	return cfg, nil
 }
