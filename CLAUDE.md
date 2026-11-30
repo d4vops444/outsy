@@ -84,7 +84,10 @@ docs/                produto, guia, design, adr/, security/, aprendizagem/
 - `docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy`: consola SQL dentro do container (não usa a porta)
 - `docker compose -f infra/docker-compose.yml down`: para a stack (os dados ficam)
 - `docker compose -f infra/docker-compose.yml down -v`: para e **apaga os dados** (necessário depois de mudar `POSTGRES_USER/DB/PASSWORD`; a porta não precisa)
-- (testes, lint e migrações: a definir)
+- **O Go corre em Docker no PC do David (PowerShell, na raiz).** O Smart App Control do Windows bloqueia os `.exe` sem assinatura que o `go test` e o `go run` compilam numa pasta temporária, e não aceita exceções. Os volumes `outsy-gomod` e `outsy-gocache` guardam os módulos e a cache de build entre execuções. Onde não há SAC (Linux, macOS, CI), `go -C backend <comando>` é equivalente. Fonte única dos comandos e do porquê de cada opção: `backend/README.md`. A tag da imagem tem de ser igual à linha `go` do `go.mod`.
+- `docker run --rm -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27.4 sh -c '! gofmt -l . | grep . && go vet ./... && go test ./... -v'`: formatação, análise e testes (falha e lista os ficheiros por formatar)
+- `docker run --rm -it --init -p 127.0.0.1:8080:8080 -e API_ADDR=0.0.0.0:8080 -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27.4 sh -c "go build -o /tmp/api ./cmd/api && exec /tmp/api"`: arranca a API em `127.0.0.1:8080` (Ctrl+C para parar). Config: `API_ADDR`, `LOG_LEVEL`, `LOG_FORMAT` (`-e VAR=valor`)
+- (lint e migrações: a definir)
 
 ## Segurança (não negociável)
 
