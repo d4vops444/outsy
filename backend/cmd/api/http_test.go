@@ -95,3 +95,66 @@ func TestLogRequestsPrivacy(t *testing.T) {
 		})
 	}
 }
+
+// A client-chosen method must not make the log line grow with it.
+func TestLogRequestsMethod(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		method string
+		want   string
+	}{
+		{"known", http.MethodPost, http.MethodPost},
+		{"unknown", "PURGE", "other"},
+		{"huge", strings.Repeat("A", 100_000), "other"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var buf bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&buf, nil))
+
+			logRequests(logger, routes()).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(tt.method, "/healthz", nil))
+
+			var entry struct {
+				Method string `json:"method"`
+			}
+			if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+				t.Fatalf("log line is not one JSON object: %v", err)
+			}
+			if entry.Method != tt.want {
+				t.Errorf("method = %q, want %q", entry.Method, tt.want)
+			}
+			if buf.Len() > 1024 {
+				t.Errorf("log line is %d bytes, want <= 1024", buf.Len())
+			}
+		})
+	}
+}
+
+func TestStatusRecorder(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		codes []int // WriteHeader calls, in order
+		want  int
+	}{
+		{"implicit 200", nil, http.StatusOK},
+		{"not found", []int{http.StatusNotFound}, http.StatusNotFound},
+		{"first final status wins", []int{http.StatusInternalServerError, http.StatusOK}, http.StatusInternalServerError},
+		{"early hints then ok", []int{http.StatusEarlyHints, http.StatusOK}, http.StatusOK},
+		{"switching protocols is final", []int{http.StatusSwitchingProtocols}, http.StatusSwitchingProtocols},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rec := &statusRecorder{ResponseWriter: httptest.NewRecorder(), status: http.StatusOK}
+			for _, c := range tt.codes {
+				rec.WriteHeader(c)
+			}
+			if rec.status != tt.want {
+				t.Errorf("status = %d, want %d", rec.status, tt.want)
+			}
+		})
+	}
+}

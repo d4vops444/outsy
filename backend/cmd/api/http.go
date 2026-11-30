@@ -30,12 +30,22 @@ func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
 		next.ServeHTTP(rec, r)
 		// r.Pattern is set by the ServeMux on this same *Request, so it is visible here after the call.
 		logger.LogAttrs(r.Context(), slog.LevelInfo, "request",
-			slog.String("method", r.Method),
+			slog.String("method", logMethod(r.Method)),
 			slog.String("route", r.Pattern),
 			slog.Int("status", rec.status),
 			slog.Duration("duration", time.Since(start)),
 		)
 	})
+}
+
+// logMethod keeps the log line bounded: r.Method is any token the client sends, up to MaxHeaderBytes.
+func logMethod(m string) string {
+	switch m {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodConnect, http.MethodOptions, http.MethodTrace:
+		return m
+	}
+	return "other"
 }
 
 // statusRecorder remembers the status code; 200 if the handler never calls WriteHeader.
@@ -46,7 +56,9 @@ type statusRecorder struct {
 }
 
 func (s *statusRecorder) WriteHeader(code int) {
-	if !s.wroteHeader {
+	// 1xx other than 101 are informational (e.g. 103 Early Hints): the final status comes later, as in net/http.
+	informational := code >= 100 && code <= 199 && code != http.StatusSwitchingProtocols
+	if !s.wroteHeader && !informational {
 		s.status = code
 		s.wroteHeader = true
 	}
