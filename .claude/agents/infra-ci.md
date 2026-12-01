@@ -2,7 +2,7 @@
 name: infra-ci
 description: "Trata do Docker Compose, dos pipelines do GitHub Actions, do Dependabot e do deploy. Usar para tudo dentro de infra/ ou .github/."
 tools: Read, Edit, Write, Grep, Glob, Bash
-model: inherit
+model: sonnet
 effort: high
 color: cyan
 hooks:

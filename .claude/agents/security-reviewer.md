@@ -1,8 +1,8 @@
 ---
 name: security-reviewer
-description: "Revê segurança: STRIDE, OWASP ASVS e LLM Top 10, segredos e dependências. Usar em mudanças de autenticação, dados pessoais, IA, endpoints novos e antes de cada release."
+description: "Revê segurança: STRIDE, OWASP ASVS e LLM Top 10, segredos e dependências. Usar só em PRs que tocam em auth, input, dados pessoais, IA, segredos ou rede."
 tools: Read, Grep, Glob, Bash, Write
-model: opus
+model: sonnet
 effort: high
 color: red
 hooks:
