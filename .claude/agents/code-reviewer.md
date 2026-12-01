@@ -2,7 +2,7 @@
 name: code-reviewer
 description: "Revê o diff antes de cada PR: correção, legibilidade, testes, performance e regras do CLAUDE.md. Não edita nada. Usar depois de qualquer implementação."
 tools: Read, Grep, Glob, Bash
-model: opus
+model: sonnet
 effort: high
 color: yellow
 hooks:

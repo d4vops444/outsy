@@ -28,7 +28,7 @@ A sessão principal é a **orquestradora**: fala com o David, decompõe o trabal
 | `ai-dev` | ai, api, docs | `services/ai/` | Python, prompts, evals |
 | `infra-ci` | tudo | `infra/`, `.github/`, `Makefile` | Docker, pipelines |
 | `code-reviewer` | tudo | nada | Depois de cada implementação |
-| `security-reviewer` | tudo | `docs/security/` | Auth, dados pessoais, IA, endpoints novos, releases |
+| `security-reviewer` | tudo | `docs/security/` | PRs que tocam em auth, input, dados pessoais, IA, segredos ou rede |
 
 **Fluxo:** architect → o David aprova o plano → dev(s) da área → code-reviewer → security-reviewer (quando se aplica) → a sessão principal resume e explica.
 
@@ -39,6 +39,15 @@ A sessão principal é a **orquestradora**: fala com o David, decompõe o trabal
 - **Não delegar o trivial:** uma linha de config faz-se na sessão principal. Agentes custam tokens.
 - **Equipas de agentes** (experimental) ficam desligadas. Só se ligam para revisões ou pesquisas em paralelo, nunca para implementar: a documentação não inclui os `hooks` na lista do que passa para os teammates, por isso o scope não está garantido.
 - **Ninguém faz `git push`:** é bloqueado nas permissões e quem faz push é o David.
+
+## Regras de uso
+
+- **Modelos:** o `architect` usa Opus; os devs (`backend-dev`, `web-dev`, `ai-dev`, `infra-ci`), o `code-reviewer` e o `security-reviewer` usam Sonnet. Está no campo `model` do frontmatter de cada agente.
+- **`/clear` no início de cada issue:** cada issue começa com o contexto limpo.
+- **`/compact` quando a sessão ficar longa**, em vez de deixar o contexto encher.
+- **Ponytail:** depois de cada `/clear`, escrever `/ponytail lite`. O plugin não arranca em `lite` sozinho.
+- **O `code-reviewer` não se chama em PRs triviais** (docs, chore, config).
+- **O `security-reviewer` só corre quando o PR toca em auth, input, dados pessoais, IA, segredos ou rede.**
 
 ## Língua
 

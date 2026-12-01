@@ -2,7 +2,7 @@
 name: backend-dev
 description: "Implementa a API e os workers em Go, as migrações SQL e o contrato OpenAPI. Usar para tudo dentro de backend/, db/ ou api/."
 tools: Read, Edit, Write, Grep, Glob, Bash
-model: inherit
+model: sonnet
 effort: high
 color: blue
 hooks:

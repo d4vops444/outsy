@@ -2,7 +2,7 @@
 name: ai-dev
 description: "Implementa o serviço de IA em Python (FastAPI + Claude API): montagem de planos, alertas e evals. Usar para tudo dentro de services/ai/."
 tools: Read, Edit, Write, Grep, Glob, Bash
-model: inherit
+model: sonnet
 effort: high
 color: orange
 hooks:

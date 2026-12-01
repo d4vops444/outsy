@@ -2,7 +2,7 @@
 name: web-dev
 description: "Implementa a app web em Nuxt (PC e telemóvel), com Tailwind, MapLibre e PWA. Usar para tudo dentro de apps/web/."
 tools: Read, Edit, Write, Grep, Glob, Bash
-model: inherit
+model: sonnet
 effort: high
 color: green
 hooks:
