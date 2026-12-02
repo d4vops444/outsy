@@ -66,6 +66,10 @@ func TestRunServesAndShutsDownOnCancel(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || string(body) != `{"status":"ok"}` {
 		t.Errorf("GET /healthz = %d %q, want 200 {\"status\":\"ok\"}", resp.StatusCode, body)
 	}
+	// Proves the real server is wired through newHandler.
+	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("GET /healthz Cache-Control = %q, want %q", got, "no-store")
+	}
 
 	cancel()
 	select {

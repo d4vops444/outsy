@@ -3,6 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -63,15 +67,7 @@ func TestLogRequestsPrivacy(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var buf bytes.Buffer
-			// Drop the timestamp: its seconds could contain "41.15" and make the test flaky.
-			logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{
-				ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
-					if a.Key == slog.TimeKey {
-						return slog.Attr{}
-					}
-					return a
-				},
-			}))
+			logger := loggerWithoutTime(&buf)
 
 			logRequests(logger, routes()).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, tt.target, nil))
 
@@ -154,6 +150,335 @@ func TestStatusRecorder(t *testing.T) {
 			}
 			if rec.status != tt.want {
 				t.Errorf("status = %d, want %d", rec.status, tt.want)
+			}
+		})
+	}
+}
+
+// loggerWithoutTime drops the timestamp: its seconds could contain "41.15" and make privacy tests flaky.
+func loggerWithoutTime(w io.Writer) *slog.Logger {
+	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		},
+	}))
+}
+
+// serve runs h and returns the value it panicked with, or nil.
+func serve(h http.Handler, w http.ResponseWriter, r *http.Request) (panicked any) {
+	defer func() { panicked = recover() }()
+	h.ServeHTTP(w, r)
+	return nil
+}
+
+// logLines decodes the JSON log and groups the entries by message.
+func logLines(t *testing.T, log string) map[string][]map[string]any {
+	t.Helper()
+	lines := map[string][]map[string]any{}
+	for dec := json.NewDecoder(strings.NewReader(log)); dec.More(); {
+		var entry map[string]any
+		if err := dec.Decode(&entry); err != nil {
+			t.Fatalf("log is not JSON: %v: %s", err, log)
+		}
+		msg, _ := entry["msg"].(string)
+		lines[msg] = append(lines[msg], entry)
+	}
+	return lines
+}
+
+func TestNewHandlerPanics(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		handler       http.HandlerFunc
+		wantStatus    float64 // logged status; JSON numbers decode as float64
+		wantPanic     any     // "panic" attribute of the request line, nil if absent
+		wantAborted   any     // "aborted" attribute of the request line, nil if absent
+		wantPanicType string  // empty means no panic line
+		wantRepanic   any
+	}{
+		{
+			name:       "normal return",
+			handler:    func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusCreated) },
+			wantStatus: http.StatusCreated,
+		},
+		{
+			name:          "panic before writing",
+			handler:       func(http.ResponseWriter, *http.Request) { panic("boom") },
+			wantStatus:    http.StatusInternalServerError,
+			wantPanic:     true,
+			wantPanicType: "string",
+		},
+		{
+			// net/http panics on the code itself: nothing was sent, so a 500 is still possible.
+			name:          "invalid status code",
+			handler:       func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(42) },
+			wantStatus:    http.StatusInternalServerError,
+			wantPanic:     true,
+			wantPanicType: "string",
+		},
+		{
+			name: "panic after writing the header",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusAccepted)
+				panic(errors.New("boom"))
+			},
+			wantStatus:    http.StatusAccepted,
+			wantPanic:     true,
+			wantAborted:   true,
+			wantPanicType: "*errors.errorString",
+			wantRepanic:   http.ErrAbortHandler,
+		},
+		{
+			name: "panic after writing the body only",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, "partial")
+				panic("boom")
+			},
+			wantStatus:    http.StatusOK,
+			wantPanic:     true,
+			wantAborted:   true,
+			wantPanicType: "string",
+			wantRepanic:   http.ErrAbortHandler,
+		},
+		{
+			name:        "abort before writing",
+			handler:     func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+			wantStatus:  0,
+			wantPanic:   true,
+			wantAborted: true,
+			wantRepanic: http.ErrAbortHandler,
+		},
+		{
+			name: "abort after writing",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusAccepted)
+				panic(http.ErrAbortHandler)
+			},
+			wantStatus:  http.StatusAccepted,
+			wantPanic:   true,
+			wantAborted: true,
+			wantRepanic: http.ErrAbortHandler,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var buf bytes.Buffer
+			mux := http.NewServeMux()
+			mux.Handle("GET /t", tt.handler)
+			rr := httptest.NewRecorder()
+
+			repanic := serve(newHandler(loggerWithoutTime(&buf), mux), rr, httptest.NewRequest(http.MethodGet, "/t", nil))
+
+			if repanic != tt.wantRepanic {
+				t.Errorf("re-panic = %v, want %v", repanic, tt.wantRepanic)
+			}
+			// The recorder cannot represent an aborted connection, so check the response only without one.
+			if tt.wantRepanic == nil && rr.Result().StatusCode != int(tt.wantStatus) {
+				t.Errorf("response status = %d, want %v", rr.Result().StatusCode, tt.wantStatus)
+			}
+
+			lines := logLines(t, buf.String())
+			if len(lines["request"]) != 1 {
+				t.Fatalf("got %d request lines, want 1: %s", len(lines["request"]), buf.String())
+			}
+			req := lines["request"][0]
+			for key, want := range map[string]any{
+				"method":  http.MethodGet,
+				"route":   "GET /t",
+				"status":  tt.wantStatus,
+				"panic":   tt.wantPanic,
+				"aborted": tt.wantAborted,
+			} {
+				if req[key] != want {
+					t.Errorf("request %s = %v, want %v", key, req[key], want)
+				}
+			}
+			if _, ok := req["duration"]; !ok {
+				t.Error("request line has no duration")
+			}
+
+			if tt.wantPanicType == "" {
+				if len(lines["panic"]) != 0 {
+					t.Errorf("unexpected panic line: %s", buf.String())
+				}
+				return
+			}
+			if len(lines["panic"]) != 1 {
+				t.Fatalf("got %d panic lines, want 1: %s", len(lines["panic"]), buf.String())
+			}
+			p := lines["panic"][0]
+			if p["level"] != "ERROR" || p["route"] != "GET /t" || p["type"] != tt.wantPanicType {
+				t.Errorf("panic line level=%v route=%v type=%v, want ERROR, GET /t, %s", p["level"], p["route"], p["type"], tt.wantPanicType)
+			}
+			if stack, _ := p["stack"].(string); stack == "" {
+				t.Error("panic line has no stack")
+			}
+		})
+	}
+}
+
+// Neither the client address nor the panic value may reach the log or the response.
+// The stack is logged, so no function name here may contain a forbidden string.
+func TestPanicPrivacy(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /t", func(http.ResponseWriter, *http.Request) { panic("leak-41.15") })
+	req := httptest.NewRequest(http.MethodGet, "/t", nil)
+	req.RemoteAddr = "192.0.2.1:1234"
+	rr := httptest.NewRecorder()
+
+	newHandler(loggerWithoutTime(&buf), mux).ServeHTTP(rr, req)
+
+	for _, forbidden := range []string{"192.0.2.1", "41.15", "leak"} {
+		if strings.Contains(buf.String(), forbidden) {
+			t.Errorf("log contains %q: %s", forbidden, buf.String())
+		}
+		if strings.Contains(rr.Body.String(), forbidden) {
+			t.Errorf("response body contains %q: %s", forbidden, rr.Body.String())
+		}
+	}
+}
+
+// The arguments must be used and the call not inlined, or the traceback has no values to leak.
+//
+//go:noinline
+func panicWithArgs(lat float64, userID int64) {
+	panic(fmt.Sprint(lat, userID))
+}
+
+// A traceback prints argument words in hex: a float64 there decodes back to the coordinate.
+func TestPanicStackHasNoArguments(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /t", func(http.ResponseWriter, *http.Request) { panicWithArgs(41.15, 12345) })
+
+	newHandler(loggerWithoutTime(&buf), mux).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/t", nil))
+
+	lines := logLines(t, buf.String())
+	if len(lines["panic"]) != 1 {
+		t.Fatalf("got %d panic lines, want 1: %s", len(lines["panic"]), buf.String())
+	}
+	stack, _ := lines["panic"][0]["stack"].(string)
+	if !strings.Contains(stack, ".panicWithArgs ") || !strings.Contains(stack, "http_test.go:") {
+		t.Errorf("stack lacks the panicking function or its file: %s", stack)
+	}
+	if strings.Contains(stack, "0x") {
+		t.Errorf("stack contains hex values: %s", stack)
+	}
+}
+
+// Headers the handler set before panicking must not travel with the 500.
+func TestPanicDropsHandlerHeaders(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /t", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Set-Cookie", "session=abc")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Location", "/elsewhere")
+		panic("boom")
+	})
+	rr := httptest.NewRecorder()
+
+	newHandler(slog.New(slog.DiscardHandler), mux).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/t", nil))
+
+	res := rr.Result()
+	if res.StatusCode != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", res.StatusCode)
+	}
+	for _, k := range []string{"Set-Cookie", "Content-Encoding", "Location"} {
+		if got := res.Header.Values(k); len(got) != 0 {
+			t.Errorf("header %s = %q, want none", k, got)
+		}
+	}
+	for k, v := range map[string]string{
+		"X-Content-Type-Options": "nosniff",
+		"Cache-Control":          "no-store",
+		"Referrer-Policy":        "no-referrer",
+	} {
+		if got := res.Header.Get(k); got != v {
+			t.Errorf("header %s = %q, want %q", k, got, v)
+		}
+	}
+}
+
+// Only a real server shows what the client gets from an aborted response and what net/http logs.
+func TestPanicAfterFlushOnRealServer(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /t", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "partial")
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Errorf("flush: %v", err)
+		}
+		panic("boom")
+	})
+	var errorLog syncBuffer
+	srv := httptest.NewUnstartedServer(newHandler(slog.New(slog.DiscardHandler), mux))
+	srv.Config.ErrorLog = log.New(&errorLog, "", 0)
+	srv.Start()
+	defer srv.Close()
+
+	res, err := srv.Client().Get(srv.URL + "/t")
+	if err == nil {
+		_, err = io.ReadAll(res.Body)
+		res.Body.Close()
+	}
+	if err == nil {
+		t.Error("client got a complete response, want an error")
+	}
+
+	srv.Close() // waits for the connection, so anything net/http logs is already written
+	if got := errorLog.String(); got != "" {
+		t.Errorf("ErrorLog = %q, want empty", got)
+	}
+}
+
+func TestSecureHeaders(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /ok", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
+	mux.HandleFunc("GET /boom", func(http.ResponseWriter, *http.Request) { panic("boom") })
+	h := newHandler(slog.New(slog.DiscardHandler), mux)
+
+	tests := []struct {
+		name       string
+		method     string
+		target     string
+		wantStatus int
+	}{
+		{"200", http.MethodGet, "/ok", http.StatusOK},
+		{"404", http.MethodGet, "/nope", http.StatusNotFound},
+		{"405", http.MethodPost, "/ok", http.StatusMethodNotAllowed},
+		{"500", http.MethodGet, "/boom", http.StatusInternalServerError},
+	}
+	want := map[string]string{
+		"X-Content-Type-Options": "nosniff",
+		"Cache-Control":          "no-store",
+		"Referrer-Policy":        "no-referrer",
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, httptest.NewRequest(tt.method, tt.target, nil))
+
+			// Result() holds the headers as sent: one set after the response started does not count.
+			res := rr.Result()
+			if res.StatusCode != tt.wantStatus {
+				t.Errorf("status = %d, want %d", res.StatusCode, tt.wantStatus)
+			}
+			for k, v := range want {
+				if got := res.Header.Get(k); got != v {
+					t.Errorf("header %s = %q, want %q", k, got, v)
+				}
 			}
 		})
 	}
