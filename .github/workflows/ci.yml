@@ -1,0 +1,77 @@
+name: CI
+
+# No "paths:" filters: these job ids are the required check names on main, and a
+# skipped workflow would leave a PR waiting forever. Renaming a job means
+# updating the ruleset too.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Weekly run (Monday 06:00 UTC) to catch new CVEs when there are no PRs.
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Not updated by Dependabot: bump by hand with go.mod (see backend/README.md, "Updating Go").
+    container: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Go version matches go.mod
+        run: |
+          want="go$(go list -m -f '{{.GoVersion}}')"
+          got="$(go env GOVERSION)"
+          if [ "$got" != "$want" ]; then echo "Image has $got, go.mod wants $want: update the container images (backend/README.md, Updating Go)."; exit 1; fi
+      # "gofmt -l" exits 0 even with unformatted files, so check its output.
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then echo "Not formatted:"; echo "$unformatted"; exit 1; fi
+      - name: go vet
+        if: ${{ !cancelled() }}
+        run: go vet ./...
+      - name: go test
+        if: ${{ !cancelled() }}
+        run: go test -race ./...
+
+  govulncheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Same image as the "go" job.
+    container: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The tool version is pinned in backend/go.mod.
+      - name: govulncheck
+        run: go tool govulncheck ./...
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history: a secret removed in a later commit is still public
+          persist-credentials: false
+      # Not updated by Dependabot: bump version and digest by hand (also in CLAUDE.md).
+      # --redact is mandatory: the logs of a public repository are public.
+      - name: gitleaks
+        run: >-
+          docker run --rm --network none -v "$PWD:/repo:ro"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --redact --no-banner --verbose
