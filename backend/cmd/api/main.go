@@ -44,7 +44,7 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	}
 
 	srv := &http.Server{
-		Handler:           logRequests(logger, routes()),
+		Handler:           newHandler(logger, routes()),
 		ReadHeaderTimeout: 5 * time.Second, // slowloris
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second, // streaming handlers extend it with http.ResponseController
