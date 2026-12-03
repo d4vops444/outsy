@@ -1,0 +1,40 @@
+version: 2
+updates:
+  # Go modules in backend/go.mod; cooldown skips releases younger than 7 days (not for security updates).
+  - package-ecosystem: gomod
+    directory: /backend
+    # Direct dependencies, plus the govulncheck tool, which go.mod lists as "// indirect".
+    allow:
+      - dependency-type: direct
+      - dependency-name: golang.org/x/vuln
+        dependency-type: indirect
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
+    cooldown:
+      default-days: 7
+
+  # Actions pinned by commit SHA in .github/workflows (images in "container:" and "run:" are updated by hand).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"
+    cooldown:
+      default-days: 7
+
+  # Images in infra/docker-compose.yml; CI does not start the stack, so test these PRs by hand.
+  - package-ecosystem: docker-compose
+    directory: /infra
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
+    cooldown:
+      default-days: 7
+    ignore:
+      # A Postgres major upgrade cannot reuse the data volume (needs dump/restore).
+      - dependency-name: postgis/postgis
+        update-types: ["version-update:semver-major"]

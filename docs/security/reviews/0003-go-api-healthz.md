@@ -107,3 +107,5 @@ Decisão do David a 2026-11-30:
 | I2 | Fica em aberto até haver endpoints locais com dados e sem sessão |
 | I3 | Corrigido neste PR: os 1xx, exceto o 101, não contam como status final, tal como no `net/http`. Teste `TestStatusRecorder` |
 | I4 | Fica em aberto até haver handlers em streaming |
+
+**B3 fechado** (2026-12-02, issue #5, branch `chore/5-ci-security`): `govulncheck` fixado como `tool` no `backend/go.mod` e imagens por digest. Os comandos atuais estão no `backend/README.md` e no `CLAUDE.md`; ver `0005-ci-seguranca.md`.
