@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestRoutes(t *testing.T) {
@@ -28,12 +31,15 @@ func TestRoutes(t *testing.T) {
 		{"healthz head", http.MethodHead, "/healthz", http.StatusOK, nil, ""},
 		{"healthz post", http.MethodPost, "/healthz", http.StatusMethodNotAllowed, map[string]string{"Allow": "GET, HEAD"}, ""},
 		{"unknown path", http.MethodGet, "/nope", http.StatusNotFound, nil, ""},
+		{"readyz without database", http.MethodGet, "/readyz", http.StatusServiceUnavailable, map[string]string{"Content-Type": "application/json"}, `{"status":"unavailable"}`},
+		{"readyz head", http.MethodHead, "/readyz", http.StatusServiceUnavailable, nil, ""},
+		{"readyz post", http.MethodPost, "/readyz", http.StatusMethodNotAllowed, map[string]string{"Allow": "GET, HEAD"}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			rr := httptest.NewRecorder()
-			routes().ServeHTTP(rr, httptest.NewRequest(tt.method, tt.target, nil))
+			testRoutes(t).ServeHTTP(rr, httptest.NewRequest(tt.method, tt.target, nil))
 
 			if rr.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rr.Code, tt.wantStatus)
@@ -47,6 +53,59 @@ func TestRoutes(t *testing.T) {
 				t.Errorf("body = %q, want %q", rr.Body.String(), tt.wantBody)
 			}
 		})
+	}
+}
+
+// testRoutes builds the routes over a pool aimed at a port nothing listens on, so
+// /readyz answers 503 at once and the other routes do not need a database.
+func testRoutes(t *testing.T) http.Handler {
+	t.Helper()
+	return routes(slog.New(slog.DiscardHandler), unreachablePool(t))
+}
+
+func unreachablePool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	cfg, err := loadConfig(envFrom(withDB(nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+// The 503 body is fixed: nothing about the database may reach the client, and the
+// reason goes to the server log.
+func TestReadyzUnavailable(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	logger := loggerWithoutTime(&buf)
+	rr := httptest.NewRecorder()
+
+	newHandler(logger, routes(logger, unreachablePool(t))).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+
+	res := rr.Result()
+	if res.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503", res.StatusCode)
+	}
+	if got := rr.Body.String(); got != `{"status":"unavailable"}` {
+		t.Errorf("body = %q, want the fixed unavailable body", got)
+	}
+	for k, v := range map[string]string{
+		"Content-Type":           "application/json",
+		"X-Content-Type-Options": "nosniff",
+		"Cache-Control":          "no-store",
+		"Referrer-Policy":        "no-referrer",
+	} {
+		if got := res.Header.Get(k); got != v {
+			t.Errorf("header %s = %q, want %q", k, got, v)
+		}
+	}
+	if lines := logLines(t, buf.String()); len(lines["readiness check failed"]) != 1 {
+		t.Errorf("want one \"readiness check failed\" log line, got: %s", buf.String())
 	}
 }
 
@@ -69,7 +128,7 @@ func TestLogRequestsPrivacy(t *testing.T) {
 			var buf bytes.Buffer
 			logger := loggerWithoutTime(&buf)
 
-			logRequests(logger, routes()).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, tt.target, nil))
+			logRequests(logger, testRoutes(t)).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, tt.target, nil))
 
 			line := buf.String()
 			for _, leak := range []string{"41.15", "-8.61", "lat", "lon", "nope"} {
@@ -110,7 +169,7 @@ func TestLogRequestsMethod(t *testing.T) {
 			var buf bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&buf, nil))
 
-			logRequests(logger, routes()).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(tt.method, "/healthz", nil))
+			logRequests(logger, testRoutes(t)).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(tt.method, "/healthz", nil))
 
 			var entry struct {
 				Method string `json:"method"`

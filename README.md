@@ -2,7 +2,7 @@
 
 Plan your free time: weekends, bridges and trips.
 
-**Status:** Phase 0, foundations. Not usable yet.
+**Status:** Phase 0, foundations. Not usable yet. In pull request (issue #4): SQL migrations, the `places` table with a spatial index, the pgx connection pool, `/readyz` (checks the database) and the first radius query. Next: places data and the map.
 
 ## What it is
 
@@ -68,13 +68,14 @@ Requires Docker (Docker Desktop on Windows/macOS). From the repo root:
 
 ```powershell
 Copy-Item infra/.env.example infra/.env   # macOS/Linux: cp infra/.env.example infra/.env
-# then set POSTGRES_PASSWORD in infra/.env
+# then in infra/.env set POSTGRES_PASSWORD and use the same password in DATABASE_URL
+# (letters and digits only, no quotes: it goes inside a URL)
 docker compose -f infra/docker-compose.yml up -d --wait
 ```
 
 This starts PostgreSQL + PostGIS on `127.0.0.1:15432`. More commands in [`infra/README.md`](infra/README.md).
 
-Run the API (Go, version in [`backend/go.mod`](backend/go.mod)) with `go -C backend run ./cmd/api`, then open `http://127.0.0.1:8080/healthz`. On Windows with Smart App Control, run Go in Docker instead: see [`backend/README.md`](backend/README.md#windows-with-smart-app-control).
+Apply the database migrations (a step of its own: the API never migrates on startup), then run the API (Go, version in [`backend/go.mod`](backend/go.mod)). The API needs `DATABASE_URL`; `/healthz` answers 200 even with the database down, and `/readyz` also checks the database. The exact commands (Go in Docker, which is also what Windows with Smart App Control needs) are in [`backend/README.md`](backend/README.md#migrations) and [API with the database](backend/README.md#api-with-the-database).
 
 ## How it's built
 

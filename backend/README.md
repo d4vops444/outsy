@@ -1,25 +1,36 @@
 # backend
 
-Go module `github.com/d4vops444/outsy/backend`. The code uses the standard library only; the modules in `go.mod` belong to the `govulncheck` tool and are not linked into the API.
+Go module `github.com/d4vops444/outsy/backend`. It uses the standard library plus a few modules: [pgx](https://github.com/jackc/pgx) (PostgreSQL driver and pool), [goose](https://github.com/pressly/goose) (migrations) and [sqlc](https://sqlc.dev) (generated query code, run from its own Docker image, not a Go dependency). `testcontainers-go` is used by the integration tests only. The module `golang.org/x/vuln` in `go.mod` belongs to the `govulncheck` tool and is not linked into the binaries.
 
-Today it has one binary, `cmd/api`: an HTTP API with `GET /healthz` (liveness), structured logs with `log/slog` and graceful shutdown on Ctrl+C or SIGTERM. The contract is [`api/openapi.yaml`](../api/openapi.yaml). `cmd/worker` (River) and `internal/` arrive with later issues.
+Two binaries today:
+
+- `cmd/api`: an HTTP API with `GET /healthz` (liveness) and `GET /readyz` (readiness: pings the database), structured logs with `log/slog` and graceful shutdown on Ctrl+C or SIGTERM. The contract is [`api/openapi.yaml`](../api/openapi.yaml).
+- `cmd/migrate`: applies the SQL migrations of [`db/migrations/`](../db/migrations/) (`up`, `down`, `status`).
+
+`internal/db` holds the queries (`query.sql`, the generated Go next to it, and `places.go` with `PlacesNear`, the only way to run the radius query). `internal/dbtest` is the test helper that starts PostGIS. `cmd/worker` (River) arrives with a later issue.
 
 ## Configuration
 
-All variables are optional. An empty value counts as unset. Invalid values stop the API before it opens a port, with every error listed, and exit code 1.
+An empty value counts as unset. Invalid values stop the API before it opens a port, with every error listed, and exit code 1. The messages never repeat the value of `DATABASE_URL`, because it holds the password.
 
 | Variable | Default | Valid values |
 |---|---|---|
+| `DATABASE_URL` | none, **required** (API and `migrate`) | PostgreSQL URL, `postgres://user:password@host:5432/db?sslmode=disable`. `sslmode=disable` is for local development only |
 | `API_ADDR` | `127.0.0.1:8080` | `host:port`, port 0-65535 (`:8080` listens on all interfaces) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` (any case) |
 | `LOG_FORMAT` | `text` | `text`, `json` |
+| `MIGRATIONS_DIR` | `../db/migrations` | folder with the migrations (`migrate` only; relative to `backend/`) |
+
+`DATABASE_URL` lives in `infra/.env` (copy of [`infra/.env.example`](../infra/.env.example)), next to `POSTGRES_PASSWORD`, with the same password (letters and digits only, because it goes inside a URL, and no quotes). Always pass it with `--env-file infra/.env` and never with `-e DATABASE_URL=...`: the PowerShell history is plain text.
+
+The API does not connect at startup: the pool opens connections when needed, so the API starts with Postgres down and `/readyz` answers 503 until it is back.
 
 ## Commands
 
 Run from the repository root:
 
 ```sh
-go -C backend run ./cmd/api          # start the API on 127.0.0.1:8080
+go -C backend run ./cmd/api          # start the API on 127.0.0.1:8080 (needs DATABASE_URL)
 go -C backend test ./...             # tests
 go -C backend vet ./...              # static checks
 gofmt -l backend                     # must print nothing
@@ -27,32 +38,97 @@ go -C backend tool govulncheck ./...  # vulnerability check (version pinned in g
 go -C backend build -o bin/api ./cmd/api   # compiled binary (bin/ is git-ignored; add .exe on Windows)
 ```
 
-CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs the same formatting, vet, test and `govulncheck` checks in the same Go image. It also runs the tests with `-race` and scans the git history with gitleaks.
+CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs formatting, `go vet -tags integration` and `go test -race -tags integration` in the same Go image, so it also runs the integration tests (below), with the Docker socket of the runner. It also runs `govulncheck` and scans the git history with gitleaks.
+
+The integration job never moves to a self-hosted runner: the Docker socket is root on the host, and the job runs the code of the PR.
 
 ### Windows with Smart App Control
 
 Smart App Control blocks the unsigned binaries that `go run` and `go test` build in a temp folder, and it has no per-folder exceptions. Run the same commands in the official Go image instead (PowerShell, repository root). The two named volumes keep the module and build caches between runs.
 
 ```powershell
-# tests, formatting and static checks
+# tests, formatting and static checks (no Docker socket, no database)
 docker run --rm -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 sh -c '! gofmt -l . | grep . && go vet ./... && go test ./... -v'
 
 # vulnerability check
 docker run --rm -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 go tool govulncheck ./...
+```
 
-# start the API on 127.0.0.1:8080 (Ctrl+C to stop)
-docker run --rm -it --init -p 127.0.0.1:8080:8080 -e API_ADDR=0.0.0.0:8080 -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 sh -c "go build -o /tmp/api ./cmd/api && exec /tmp/api"
+The commands below need the migrations folder next to the module, so they mount the repository layout (`/src/backend` and `/src/db/migrations`). To keep them short, define two variables in the PowerShell window first (they live only in that window). `@M` passes each array element as one argument.
+
+```powershell
+$GO = "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
+$M  = @("-v", "${PWD}\backend:/src/backend", "-v", "${PWD}\db\migrations:/src/db/migrations:ro",
+        "-v", "outsy-gomod:/go/pkg/mod", "-v", "outsy-gocache:/root/.cache/go-build", "-w", "/src/backend")
+```
+
+#### Integration tests
+
+They start a real PostGIS container with testcontainers, from the image and digest in `infra/docker-compose.yml`, and apply the migrations. They have the build tag `integration`, so the plain `go test ./...` never runs them.
+
+This command does not use `@M`: it mounts `backend/` read-only (`:ro`), because the tests only need to read the code. Go writes only to the two cache volumes (and to `/tmp` inside the container).
+
+```powershell
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_RYUK_DISABLED=true -v "${PWD}\backend:/src/backend:ro" -v "${PWD}\db\migrations:/src/db/migrations:ro" -v "${PWD}\infra\docker-compose.yml:/src/infra/docker-compose.yml:ro" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src/backend $GO sh -c 'go vet -tags integration ./... && go test -count=1 -timeout 5m -tags integration ./... -v'
+
+docker ps -a --filter label=org.testcontainers=true      # must be empty afterwards
+```
+
+After any failure (or Ctrl+C) run that `docker ps -a` line: a container that is left behind keeps running and holds memory until you remove it.
+
+- Without Docker the tests **fail**, they are not skipped: a setup that silently skips them would look green.
+- `-count=1` turns the test cache off: a cached "ok" would not have talked to Docker at all.
+- `-timeout 5m` makes a hung container pull or start fail instead of waiting for the default 10 minutes.
+- `-v /var/run/docker.sock:...` gives the test code full control of your Docker (it can read and write your disk, `infra/.env` included). It appears in this command only. The repository is not mounted as a whole, only `backend/` (read-only), `db/migrations/` and the compose file, and `--env-file` is not used here: the tests use their own database with a random password, never yours.
+- `TESTCONTAINERS_RYUK_DISABLED=true`: Ryuk is a helper container that would remove the test containers if the test process dies. It is an image without a digest that receives the Docker socket, so it is off. The price: a test killed halfway (Ctrl+C, timeout) leaves its container behind. Remove them by hand:
+
+  ```powershell
+  docker ps -aq --filter label=org.testcontainers=true | ForEach-Object { docker rm -f $_ }
+  ```
+- If the tests cannot reach the container (the port is published on the Docker host, not inside the Go container), add `-e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`.
+
+#### Migrations
+
+Start the database first (`docker compose -f infra/docker-compose.yml up -d --wait`). The migrations are applied in a step of their own, never by the API.
+
+```powershell
+docker run --rm --network outsy_default --env-file infra/.env @M $GO go run ./cmd/migrate up       # apply all pending
+docker run --rm --network outsy_default --env-file infra/.env @M $GO go run ./cmd/migrate status   # applied / pending
+docker run --rm --network outsy_default --env-file infra/.env @M $GO go run ./cmd/migrate down     # roll back ONE migration
+```
+
+`--network outsy_default` is the Compose network, where the database is reachable as host `db` (the host in the `.env.example` URL).
+
+`migrate` has no timeout of its own: with the database down or unreachable it can hang for a long time instead of failing. Add `connect_timeout` to the URL (for example `...?sslmode=disable&connect_timeout=5`) to make it fail after 5 seconds.
+
+#### sqlc
+
+sqlc generates the Go code in `internal/db` from the migrations (the schema) and `internal/db/query.sql` (the queries). It runs from its official image, pinned by digest, and the generated files are committed. Never edit them by hand.
+
+```powershell
+$SQLC = "sqlc/sqlc:1.31.1@sha256:70f53171d27b2424e9358869975455a6e955a5aa8e58a998a270a6e34e525537"
+docker run --rm -v "${PWD}\backend:/src/backend" -v "${PWD}\db\migrations:/src/db/migrations:ro" -w /src/backend $SQLC generate
+docker run --rm -v "${PWD}\backend:/src/backend" -v "${PWD}\db\migrations:/src/db/migrations:ro" -w /src/backend $SQLC diff   # no output: generated code is up to date
+```
+
+#### API with the database
+
+```powershell
+# terminal 1 (Ctrl+C to stop)
+docker run --rm -it --init --name outsy-api --network outsy_default --env-file infra/.env -p 127.0.0.1:8080:8080 -e API_ADDR=0.0.0.0:8080 @M $GO sh -c "go build -o /tmp/api ./cmd/api && exec /tmp/api"
 ```
 
 - `API_ADDR=0.0.0.0:8080`: inside a container `127.0.0.1` is the container's own loopback; `-p 127.0.0.1:8080:8080` keeps the port closed to the network.
 - `--init`: a process running as PID 1 ignores signals it has no handler for, so a second Ctrl+C would be lost. `--init` makes a tiny init (tini) PID 1 and forwards signals to the API.
 - The image tag matches the `go` line in `go.mod`, and the digest pins the exact image: the official image sets `GOTOOLCHAIN=local`, so an older image fails instead of downloading the right Go.
 
-```sh
-curl -i http://127.0.0.1:8080/healthz   # 200 {"status":"ok"}
+```powershell
+# terminal 2
+curl.exe -i http://127.0.0.1:8080/healthz   # 200 {"status":"ok"}, even with the database down
+curl.exe -i http://127.0.0.1:8080/readyz    # 200 {"status":"ok"}; 503 {"status":"unavailable"} within 2 s if the database is down
 ```
 
-On Windows PowerShell use `curl.exe`, not `curl`.
+On Windows PowerShell use `curl.exe`, not `curl`. A `/readyz` failure writes its reason (for example a wrong password) to the API log, never to the response. The ping result is reused for 1 second, so repeated calls cost one ping and one WARN line per second at most, and the answer can lag the database by that second. `/readyz` is not a public endpoint: the reverse proxy must not expose it to the internet.
 
 ## Updating Go
 
@@ -60,7 +136,7 @@ Dependabot does not update these, so change them by hand, in one PR:
 
 1. The `go` line in `go.mod`.
 2. The image tag and digest in `.github/workflows/ci.yml` (two jobs: `go` and `govulncheck`), in this README and in `CLAUDE.md`. Get the digest with `docker buildx imagetools inspect golang:<version>` and use the top `Digest:` line (the multi-arch index, not a per-platform one).
-3. Not Go, but also manual: the gitleaks version and digest in `.github/workflows/ci.yml` and `CLAUDE.md`.
+3. Not Go, but also manual: the gitleaks version and digest in `.github/workflows/ci.yml` and `CLAUDE.md`, and the sqlc version and digest in this README (`$SQLC`) and in `CLAUDE.md`. Get the sqlc digest the same way: `docker buildx imagetools inspect sqlc/sqlc:<version>`. After a sqlc update run `generate` again and commit the result.
 4. Check the `govulncheck` version, even with no Go update: `go get -tool golang.org/x/vuln/cmd/govulncheck@vX.Y.Z`. Dependabot is configured to propose it, but that is not proven yet.
 
 A red `govulncheck` job caused by a standard library vulnerability is the signal to do this. If the vulnerability comes from a module, update the module instead.

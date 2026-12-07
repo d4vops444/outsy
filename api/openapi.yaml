@@ -27,6 +27,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /readyz:
+    get:
+      operationId: getReadyz
+      summary: Readiness check
+      description: >-
+        Reports whether the API can reach its database (a ping with a 2 second
+        limit; the result is reused for about 1 second). The body is always one
+        of the two fixed values below: it never carries the reason, which goes
+        to the server log only. This endpoint is not public: it is meant for the
+        orchestrator and the reverse proxy, which must not expose it to the
+        internet.
+      tags: [ops]
+      responses:
+        "200":
+          description: The database answers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadyStatus"
+              example:
+                status: ok
+        "503":
+          description: The database does not answer in time or refuses the connection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadyStatus"
+              example:
+                status: unavailable
 components:
   schemas:
     HealthStatus:
@@ -37,3 +66,11 @@ components:
         status:
           type: string
           enum: [ok]
+    ReadyStatus:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]

@@ -3,11 +3,24 @@ updates:
   # Go modules in backend/go.mod; cooldown skips releases younger than 7 days (not for security updates).
   - package-ecosystem: gomod
     directory: /backend
-    # Direct dependencies, plus the govulncheck tool, which go.mod lists as "// indirect".
+    # "allow" filters security-update PRs too, so a narrow allow ("direct + x/vuln") would hide
+    # security PRs for indirect modules (pgx pulls golang.org/x/crypto, x/text). "all" filters
+    # nothing: direct + indirect, so the govulncheck tool (listed "// indirect") is covered too.
+    # Source: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
+    # ("All options marked with [shield icon] also change how Dependabot creates pull requests
+    # for security updates"; "allow" and "groups" carry the icon, "cooldown" does not).
     allow:
-      - dependency-type: direct
-      - dependency-name: golang.org/x/vuln
-        dependency-type: indirect
+      - dependency-type: all
+    # First matching group wins: testcontainers and its postgres module must move together.
+    # Everything else lands in one weekly PR instead of dozens. Groups apply to version
+    # updates only (applies-to defaults to version-updates); security PRs stay one per dependency.
+    groups:
+      testcontainers:
+        patterns:
+          - "github.com/testcontainers/*"
+      go-all:
+        patterns:
+          - "*"
     schedule:
       interval: weekly
     commit-message:

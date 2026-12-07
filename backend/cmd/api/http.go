@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -8,14 +9,77 @@ import (
 	"net/http"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
-func routes() http.Handler {
+// readyTimeout bounds the database ping, so /readyz answers in about 2 s when Postgres hangs.
+const readyTimeout = 2 * time.Second
+
+// pinger is what /readyz needs from the database; *pgxpool.Pool satisfies it.
+type pinger interface {
+	Ping(ctx context.Context) error
+}
+
+func routes(logger *slog.Logger, db pinger) http.Handler {
 	mux := http.NewServeMux()
 	// "GET" also serves HEAD and makes the mux answer other methods with 405 + Allow.
 	mux.HandleFunc("GET /healthz", handleHealthz)
+	mux.HandleFunc("GET /readyz", handleReadyz(logger, db))
 	return mux
+}
+
+// readyCacheTTL is how long a ping result is reused: a flood of /readyz requests costs
+// at most one ping, and one WARN line, per second.
+const readyCacheTTL = time.Second
+
+// handleReadyz is readiness: it pings the database. The body is always one of two
+// fixed strings; the reason goes to the server log only (the pgx error carries the
+// user, database and host, never the password).
+func handleReadyz(logger *slog.Logger, db pinger) http.HandlerFunc {
+	rd := &readiness{logger: logger, db: db, ttl: readyCacheTTL, now: time.Now}
+	return rd.handle
+}
+
+// readiness remembers the last ping result for ttl. Callers that arrive meanwhile wait
+// on the mutex (at most readyTimeout) and share the result instead of pinging again.
+// Side effect: after the database dies, /readyz can still say ok for up to ttl.
+type readiness struct {
+	logger *slog.Logger
+	db     pinger
+	ttl    time.Duration
+	now    func() time.Time // a field so tests can move the clock
+
+	mu        sync.Mutex
+	checkedAt time.Time
+	err       error
+}
+
+func (rd *readiness) check(ctx context.Context) error {
+	rd.mu.Lock()
+	defer rd.mu.Unlock()
+	if !rd.checkedAt.IsZero() && rd.now().Sub(rd.checkedAt) < rd.ttl {
+		return rd.err
+	}
+	// Not tied to this request: if its client leaves, the shared result must not become "canceled".
+	pingCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readyTimeout)
+	defer cancel()
+	rd.err = rd.db.Ping(pingCtx)
+	rd.checkedAt = rd.now()
+	if rd.err != nil {
+		rd.logger.LogAttrs(ctx, slog.LevelWarn, "readiness check failed", slog.String("error", rd.err.Error()))
+	}
+	return rd.err
+}
+
+func (rd *readiness) handle(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if rd.check(r.Context()) != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, `{"status":"unavailable"}`)
+		return
+	}
+	_, _ = io.WriteString(w, `{"status":"ok"}`)
 }
 
 // handleHealthz is liveness only: it must not touch the database or expose

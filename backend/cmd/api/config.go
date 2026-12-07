@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net"
 	"strconv"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // config is everything the API reads from the environment.
@@ -12,6 +14,10 @@ type config struct {
 	Addr      string
 	LogLevel  slog.Level
 	LogFormat string // "text" or "json"
+
+	// Not exported on purpose: it holds the database password, and encoding/json (so
+	// slog's JSON handler too) follows pointers in exported fields but skips these.
+	pool *pgxpool.Config
 }
 
 // loadConfig reads the API configuration through getenv so tests can pass a
@@ -47,6 +53,15 @@ func loadConfig(getenv func(string) string) (config, error) {
 		} else {
 			cfg.LogFormat = v
 		}
+	}
+
+	// Fixed messages: the URL holds the password, so neither it nor the pgx error is repeated.
+	if v := getenv("DATABASE_URL"); v == "" {
+		errs = append(errs, errors.New("DATABASE_URL is required"))
+	} else if pc, err := pgxpool.ParseConfig(v); err != nil {
+		errs = append(errs, errors.New("DATABASE_URL must be a valid PostgreSQL connection string"))
+	} else {
+		cfg.pool = pc
 	}
 
 	if len(errs) > 0 {
