@@ -20,6 +20,18 @@ jobs:
     timeout-minutes: 10
     # Not updated by Dependabot: bump by hand with go.mod (see backend/README.md, "Updating Go").
     container: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    # Integration tests (-tags integration) start a PostGIS container with testcontainers.
+    # The runner mounts /var/run/docker.sock into every job container by itself
+    # (actions/runner, ContainerInfo.cs), so there is no "options: -v ..." here: a second
+    # mount of the same path would clash. The test container is a sibling on the runner's
+    # Docker, not nested inside this one. Ryuk (the extra cleanup container, an image without
+    # digest that would get the socket) is off: the runner is thrown away after the job.
+    # Plan B if the network between the two containers fails: a "services:" block with the
+    # same image and digest as infra/docker-compose.yml (docs/plans/4-migracoes-places.md, D5).
+    # Never move this job to a self-hosted runner: the Docker socket is root on the host,
+    # and this job runs the code of the PR.
+    env:
+      TESTCONTAINERS_RYUK_DISABLED: "true"
     defaults:
       run:
         working-directory: backend
@@ -37,12 +49,15 @@ jobs:
         run: |
           unformatted="$(gofmt -l .)"
           if [ -n "$unformatted" ]; then echo "Not formatted:"; echo "$unformatted"; exit 1; fi
+      # -tags integration: without it vet would skip the integration test files.
+      # Do not remove it: the job would stay green without running them.
       - name: go vet
         if: ${{ !cancelled() }}
-        run: go vet ./...
+        run: go vet -tags integration ./...
+      # -v keeps the "--- PASS: TestPlacesWithinRadius" lines in the log as proof the integration tests ran.
       - name: go test
         if: ${{ !cancelled() }}
-        run: go test -race ./...
+        run: go test -race -v -tags integration ./...
 
   govulncheck:
     runs-on: ubuntu-latest
@@ -59,6 +74,10 @@ jobs:
       # The tool version is pinned in backend/go.mod.
       - name: govulncheck
         run: go tool govulncheck ./...
+      # testcontainers and the Docker client only compile with -tags integration (and only
+      # run with the socket). This is static analysis: no Docker, no socket, nothing is run.
+      - name: govulncheck (integration tests)
+        run: go tool govulncheck -tags integration -test ./...
 
   gitleaks:
     runs-on: ubuntu-latest

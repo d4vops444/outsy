@@ -39,7 +39,7 @@ func TestRunInvalidConfig(t *testing.T) {
 	defer cancel()
 	var out syncBuffer
 
-	err := run(ctx, envFrom(map[string]string{"API_ADDR": "127.0.0.1:0", "LOG_LEVEL": "loud"}), &out)
+	err := run(ctx, envFrom(withDB(map[string]string{"API_ADDR": "127.0.0.1:0", "LOG_LEVEL": "loud"})), &out)
 
 	if err == nil || !strings.Contains(err.Error(), "LOG_LEVEL") {
 		t.Fatalf("run() error = %v, want an error about LOG_LEVEL", err)
@@ -49,12 +49,27 @@ func TestRunInvalidConfig(t *testing.T) {
 	}
 }
 
+func TestRunWithoutDatabaseURL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var out syncBuffer
+
+	err := run(ctx, envFrom(map[string]string{"API_ADDR": "127.0.0.1:0"}), &out)
+
+	if err == nil || !strings.Contains(err.Error(), "DATABASE_URL") {
+		t.Fatalf("run() error = %v, want an error about DATABASE_URL", err)
+	}
+	if strings.Contains(out.String(), "api listening") {
+		t.Errorf("run opened a port without DATABASE_URL: %s", out.String())
+	}
+}
+
 func TestRunServesAndShutsDownOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var out syncBuffer
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, envFrom(map[string]string{"API_ADDR": "127.0.0.1:0"}), &out) }()
+	go func() { done <- run(ctx, envFrom(withDB(map[string]string{"API_ADDR": "127.0.0.1:0"})), &out) }()
 
 	addr := waitForAddr(t, &out, done)
 	resp, err := http.Get("http://" + addr + "/healthz")
@@ -69,6 +84,17 @@ func TestRunServesAndShutsDownOnCancel(t *testing.T) {
 	// Proves the real server is wired through newHandler.
 	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
 		t.Errorf("GET /healthz Cache-Control = %q, want %q", got, "no-store")
+	}
+
+	// The API starts without a database (the pool connects on demand); readiness says so.
+	resp, err = http.Get("http://" + addr + "/readyz")
+	if err != nil {
+		t.Fatalf("GET /readyz: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable || string(body) != `{"status":"unavailable"}` {
+		t.Errorf("GET /readyz = %d %q, want 503 {\"status\":\"unavailable\"}", resp.StatusCode, body)
 	}
 
 	cancel()
@@ -97,7 +123,7 @@ func TestRunPortInUse(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	err = run(ctx, envFrom(map[string]string{"API_ADDR": ln.Addr().String()}), io.Discard)
+	err = run(ctx, envFrom(withDB(map[string]string{"API_ADDR": ln.Addr().String()})), io.Discard)
 
 	// Naming the busy address proves run tried API_ADDR, not some other port.
 	if err == nil || !strings.Contains(err.Error(), ln.Addr().String()) {

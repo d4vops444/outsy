@@ -12,6 +12,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Must finish well before docker stop sends SIGKILL (10 s after SIGTERM).
@@ -33,6 +35,14 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	}
 	logger := newLogger(cfg, stdout)
 
+	// The pool opens connections on demand, so the API starts even if Postgres is down
+	// and /readyz says 503 until it is back. Close runs after Shutdown (defers run last in, first out).
+	pool, err := pgxpool.NewWithConfig(ctx, cfg.pool)
+	if err != nil {
+		return fmt.Errorf("database pool: %w", err)
+	}
+	defer pool.Close()
+
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -44,7 +54,7 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	}
 
 	srv := &http.Server{
-		Handler:           newHandler(logger, routes()),
+		Handler:           newHandler(logger, routes(logger, pool)),
 		ReadHeaderTimeout: 5 * time.Second, // slowloris
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second, // streaming handlers extend it with http.ResponseController
