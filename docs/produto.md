@@ -495,6 +495,7 @@ As regras para o Claude Code estão no `CLAUDE.md` na raiz do repositório, e o 
 6. **Conheces boas fontes de eventos no Norte (câmaras, associações, páginas) que já uses?** Se sim, começamos por essas; se não, faço o levantamento das agendas municipais do Norte.
 7. **Quantas horas por semana contas dar a isto?** Isso define o tamanho das fases: com menos de 5 h, o MVP fica sem isócronas e sem edição; com 10 h ou mais, fica como está.
 8. **Paleta no modo escuro e cor de erro.** Fulvo, Musgo e Granito não chegam a 4,5 : 1 sobre Carvão: que variantes claras usamos? E a paleta nova não tem vermelho: que cor marca erros e ações destrutivas? E falta o hex das riscas do pin e a cor do percurso, com contorno Carvão para cumprir 3:1 (WCAG 1.4.11). Proposta: decidir os dois com a skill frontend-design, no `docs/design.md`.
+9. **O rate limit de `POST /places/search` passa a ser por utilizador quando houver sessões?** Por defeito é por IP, no Caddy (decidido no plano `docs/plans/25-places-search.md`, adiado para o deploy e registado na issue #30). Se este endpoint passar a exigir sessão, o limite por utilizador é mais justo (vários utilizadores atrás do mesmo IP) mas só se decide quando houver login.
 
 ---
 
