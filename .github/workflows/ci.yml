@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Not updated by Dependabot: bump by hand with go.mod (see backend/README.md, "Updating Go").
-    container: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    container: golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
     # Integration tests (-tags integration) start a PostGIS container with testcontainers.
     # The runner mounts /var/run/docker.sock into every job container by itself
     # (actions/runner, ContainerInfo.cs), so there is no "options: -v ..." here: a second
@@ -63,7 +63,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Same image as the "go" job.
-    container: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    container: golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
     defaults:
       run:
         working-directory: backend
