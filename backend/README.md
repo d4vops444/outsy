@@ -48,16 +48,16 @@ Smart App Control blocks the unsigned binaries that `go run` and `go test` build
 
 ```powershell
 # tests, formatting and static checks (no Docker socket, no database)
-docker run --rm -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 sh -c '! gofmt -l . | grep . && go vet ./... && go test ./... -v'
+docker run --rm -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb sh -c '! gofmt -l . | grep . && go vet ./... && go test ./... -v'
 
 # vulnerability check
-docker run --rm -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 go tool govulncheck ./...
+docker run --rm -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb go tool govulncheck ./...
 ```
 
 The commands below need the migrations folder next to the module, so they mount the repository layout (`/src/backend` and `/src/db/migrations`). To keep them short, define two variables in the PowerShell window first (they live only in that window). `@M` passes each array element as one argument.
 
 ```powershell
-$GO = "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
+$GO = "golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb"
 $M  = @("-v", "${PWD}\backend:/src/backend", "-v", "${PWD}\db\migrations:/src/db/migrations:ro",
         "-v", "outsy-gomod:/go/pkg/mod", "-v", "outsy-gocache:/root/.cache/go-build", "-w", "/src/backend")
 ```
