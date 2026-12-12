@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -22,10 +23,37 @@ import (
 const shutdownTimeout = 5 * time.Second
 
 func main() {
-	if err := run(context.Background(), os.Getenv, os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "api:", err)
-		os.Exit(1)
+	os.Exit(execute(context.Background(), os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
+}
+
+// execute picks the mode from the arguments and returns the exit code: 0 and 1 as
+// usual, 2 for a usage error. No argument starts the server; "-healthcheck" checks
+// it and exits (Docker reserves 2 for healthchecks, but a usage error never happens
+// there). Anything else is an error, so a typo can never start the server by accident.
+func execute(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("api", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	check := fs.Bool("healthcheck", false, "check GET /healthz on the loopback and exit 0 (healthy) or 1, without starting the server")
+	if err := fs.Parse(args); err != nil { // the flag package has already printed the error and the usage
+		return 2
 	}
+	if fs.NArg() > 0 {
+		fmt.Fprintln(stderr, "api: unexpected argument (see -h)")
+		return 2
+	}
+
+	if *check {
+		if err := healthcheck(ctx, getenv); err != nil {
+			fmt.Fprintln(stderr, "api: unhealthy:", err) // exit 1, never 2
+			return 1
+		}
+		return 0
+	}
+	if err := run(ctx, getenv, stdout); err != nil {
+		fmt.Fprintln(stderr, "api:", err)
+		return 1
+	}
+	return 0
 }
 
 // run takes its dependencies as parameters so tests never touch the real

@@ -227,8 +227,14 @@ func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
 // logAccess writes the one line per request. It logs the matched route pattern,
 // never r.URL: the path and query may carry coordinates, IDs or share tokens.
 func logAccess(logger *slog.Logger, r *http.Request, status int, start time.Time, extra ...slog.Attr) {
+	// The Docker healthcheck hits /healthz every few seconds: a plain 200 is debug, so it
+	// does not fill the log. A failure, a panic or an abort (extra) stays info.
+	level := slog.LevelInfo
+	if r.Pattern == "GET /healthz" && status == http.StatusOK && len(extra) == 0 {
+		level = slog.LevelDebug
+	}
 	// r.Pattern is set by the ServeMux on this same *Request, so it is visible here after the call.
-	logger.LogAttrs(r.Context(), slog.LevelInfo, "request", append([]slog.Attr{
+	logger.LogAttrs(r.Context(), level, "request", append([]slog.Attr{
 		slog.String("method", logMethod(r.Method)),
 		slog.String("route", r.Pattern),
 		slog.Int("status", status),

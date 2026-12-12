@@ -27,5 +27,49 @@ services:
       retries: 5
       start_period: 30s
 
+  api:
+    # No "image:": Compose names the built image outsy-api and never tries to pull it.
+    # Rebuild with "up --build" after changing the Go code (ADR 0006, plan 15).
+    build:
+      context: ../backend
+    # The whole .env file is not passed on: the API gets only what it needs. The URL is assembled here from the
+    # same POSTGRES_* values as the db, so the two passwords cannot drift apart.
+    # The password must be letters and digits only (no URL-encoding is done here).
+    # sslmode=disable is for this local network only; production is issue #30.
+    environment:
+      API_ADDR: 0.0.0.0:8080
+      LOG_FORMAT: json
+      DATABASE_URL: postgres://${POSTGRES_USER:-outsy}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env (copy infra/.env.example)}@db:5432/${POSTGRES_DB:-outsy}?sslmode=disable
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    # The user (65532) comes from the Dockerfile. The API writes nothing to disk, so no tmpfs.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Without init the API is PID 1 and ignores a second SIGTERM.
+    init: true
+    # Dev values, deliberately loose (idle use is a few MiB and ~10 pids); adjust after
+    # checking `docker stats`. Final numbers are issue #30.
+    pids_limit: 256
+    mem_limit: 256m
+
+    # Default stop signal (SIGTERM) and grace period (10 s) are kept on purpose: the 5 s
+    # shutdownTimeout in backend/cmd/api/main.go must stay below that 10 s.
+    # (No explicit stop_grace_period key: the default is relied upon.)
+
+    # "api -healthcheck" calls /healthz (liveness, never /readyz); its own timeout is 2 s,
+    # so keep it below the 3 s here. Exec form: the image has no shell.
+    healthcheck:
+      test: ["CMD", "/api", "-healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
 volumes:
   pgdata:

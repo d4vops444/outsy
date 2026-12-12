@@ -1,0 +1,14 @@
+# Allowlist: everything is out unless it is listed. A new file in backend/ (a .env, a
+# bin/ folder, a dump) stays out of the build context by default.
+*
+
+!go.mod
+!go.sum
+!cmd/api/
+!internal/
+
+# Inside the allowed folders: the tests and the packages that exist only for them.
+**/*_test.go
+**/testdata/
+internal/dbtest/
+internal/seedtest/

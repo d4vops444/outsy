@@ -114,23 +114,27 @@ func TestReadyzUnavailable(t *testing.T) {
 }
 
 // The request log must carry the route pattern and never the path or query,
-// which may hold personal data such as coordinates.
+// which may hold personal data such as coordinates. /healthz is logged at debug
+// only, so its case uses a debug logger: with an info logger the buffer would be
+// empty and the test would pass without proving anything.
 func TestLogRequestsPrivacy(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name       string
+		level      slog.Level
 		target     string
 		wantRoute  string
 		wantStatus int
 	}{
-		{"matched route", "/healthz?lat=41.15&lon=-8.61", "GET /healthz", http.StatusOK},
-		{"unknown path", "/nope?lat=41.15&lon=-8.61", "", http.StatusNotFound},
+		{"healthz at debug", slog.LevelDebug, "/healthz?lat=41.15&lon=-8.61", "GET /healthz", http.StatusOK},
+		{"readyz at info", slog.LevelInfo, "/readyz?lat=41.15&lon=-8.61", "GET /readyz", http.StatusServiceUnavailable},
+		{"unknown path", slog.LevelInfo, "/nope?lat=41.15&lon=-8.61", "", http.StatusNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var buf bytes.Buffer
-			logger := loggerWithoutTime(&buf)
+			logger := loggerWithoutTimeAt(&buf, tt.level)
 
 			logRequests(logger, testRoutes(t)).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, tt.target, nil))
 
@@ -191,6 +195,110 @@ func TestLogRequestsMethod(t *testing.T) {
 	}
 }
 
+// The healthcheck calls /healthz every 5 s: its access line is debug, everything else
+// stays info. Without the line, nobody sees a healthy API in the log, which is the point.
+func TestHealthzLogLevel(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		level      slog.Level
+		req        *http.Request
+		pingErr    error
+		wantLevel  string // "" means no request line at all
+		wantRoute  string // checked only when non-empty
+		wantStatus float64
+	}{
+		{"healthz at info", slog.LevelInfo, httptest.NewRequest(http.MethodGet, "/healthz", nil), nil, "", "", 0},
+		{"healthz head at info", slog.LevelInfo, httptest.NewRequest(http.MethodHead, "/healthz", nil), nil, "", "", 0},
+		{"healthz at debug", slog.LevelDebug, httptest.NewRequest(http.MethodGet, "/healthz", nil), nil, "DEBUG", "GET /healthz", 200},
+		{"healthz head at debug", slog.LevelDebug, httptest.NewRequest(http.MethodHead, "/healthz", nil), nil, "DEBUG", "GET /healthz", 200},
+		{"readyz ok", slog.LevelInfo, httptest.NewRequest(http.MethodGet, "/readyz", nil), nil, "INFO", "GET /readyz", 200},
+		{"readyz unavailable", slog.LevelInfo, httptest.NewRequest(http.MethodGet, "/readyz", nil), errors.New("db down"), "INFO", "GET /readyz", 503},
+		{"readyz at debug stays info", slog.LevelDebug, httptest.NewRequest(http.MethodGet, "/readyz", nil), nil, "INFO", "GET /readyz", 200},
+		{"healthz wrong method", slog.LevelInfo, httptest.NewRequest(http.MethodPost, "/healthz", nil), nil, "INFO", "", 405},
+		{"unknown path", slog.LevelInfo, httptest.NewRequest(http.MethodGet, "/nope", nil), nil, "INFO", "", 404},
+		{"places search", slog.LevelInfo, post(validBody, "application/json"), nil, "INFO", "POST /places/search", 200},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var buf bytes.Buffer
+			logger := loggerWithoutTimeAt(&buf, tt.level)
+
+			newHandler(logger, routes(logger, &fakePinger{err: tt.pingErr}, &fakeSearcher{})).ServeHTTP(httptest.NewRecorder(), tt.req)
+
+			lines := logLines(t, buf.String())["request"]
+			if tt.wantLevel == "" {
+				if len(lines) != 0 {
+					t.Fatalf("got a request line, want none: %s", buf.String())
+				}
+				return
+			}
+			if len(lines) != 1 {
+				t.Fatalf("got %d request lines, want 1: %s", len(lines), buf.String())
+			}
+			line := lines[0]
+			if line["level"] != tt.wantLevel {
+				t.Errorf("level = %v, want %s", line["level"], tt.wantLevel)
+			}
+			if tt.wantRoute != "" && line["route"] != tt.wantRoute {
+				t.Errorf("route = %v, want %s", line["route"], tt.wantRoute)
+			}
+			if line["status"] != tt.wantStatus {
+				t.Errorf("status = %v, want %v", line["status"], tt.wantStatus)
+			}
+			// The same fields as every other request line, and no new one.
+			if len(line) != 6 { // time is dropped by the logger: level, msg, method, route, status, duration
+				t.Errorf("line has %d fields, want 6: %v", len(line), line)
+			}
+		})
+	}
+}
+
+// Only a /healthz that answers 200 goes down to debug: a failing one is a sign of a
+// problem and keeps its info line, a panic included.
+func TestHealthzProblemsStayInfo(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		handler     http.HandlerFunc
+		wantStatus  float64
+		wantPanic   any
+		wantAborted any
+	}{
+		{"500", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }, 500, nil, nil},
+		{"503", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }, 503, nil, nil},
+		{"panic before writing", func(http.ResponseWriter, *http.Request) { panic("boom") }, 500, true, nil},
+		{
+			// Status 200 on the wire, but the response was cut: not a healthy check.
+			"panic after the body", func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, "partial")
+				panic("boom")
+			}, 200, true, true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var buf bytes.Buffer
+			mux := http.NewServeMux()
+			mux.Handle("GET /healthz", tt.handler)
+
+			serve(newHandler(loggerWithoutTimeAt(&buf, slog.LevelDebug), mux), httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/healthz", nil))
+
+			lines := logLines(t, buf.String())["request"]
+			if len(lines) != 1 {
+				t.Fatalf("got %d request lines, want 1: %s", len(lines), buf.String())
+			}
+			for k, want := range map[string]any{"level": "INFO", "status": tt.wantStatus, "panic": tt.wantPanic, "aborted": tt.wantAborted} {
+				if lines[0][k] != want {
+					t.Errorf("%s = %v, want %v", k, lines[0][k], want)
+				}
+			}
+		})
+	}
+}
+
 func TestStatusRecorder(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -220,7 +328,12 @@ func TestStatusRecorder(t *testing.T) {
 
 // loggerWithoutTime drops the timestamp: its seconds could contain "41.15" and make privacy tests flaky.
 func loggerWithoutTime(w io.Writer) *slog.Logger {
+	return loggerWithoutTimeAt(w, slog.LevelInfo)
+}
+
+func loggerWithoutTimeAt(w io.Writer, level slog.Level) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
+		Level: level,
 		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
 			if a.Key == slog.TimeKey {
 				return slog.Attr{}
