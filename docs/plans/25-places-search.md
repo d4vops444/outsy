@@ -205,6 +205,12 @@ O backend-dev só escreve em `backend/`, `db/migrations/` e `api/`. A pasta `db/
 
 Quando o #6 acrescentar `source`/`source_id`, as linhas `[dev]` ficam sem fonte. Se a migração do #6 puser `NOT NULL` sem default, falha numa base de dev com o seed. **Nota para o plano do #6:** antes dessa migração, apagar o seed com o comando da secção 7 (passo 4). A migração não deve saber que o seed existe.
 
+### 5.5 Antes de produção (achado S4 da revisão `0033`)
+
+A proteção contra o seed chegar a produção é uma convenção (o prefixo `[dev] `), não um mecanismo: numa base vazia a guarda deixa passar, e um nome do OSM pode começar por `[dev] `.
+- **Verificação obrigatória antes de qualquer deploy ou importação:** `SELECT count(*) FROM places WHERE name LIKE '[dev] %'` tem de dar **0**. Entra no checklist da issue #30 (release-blocker).
+- **No #6:** quando `places` ganhar a coluna `source`, a guarda do seed passa a testá-la (por exemplo, recusar se existir alguma linha com `source` diferente de `dev`) em vez de olhar para o nome, e o seed marca as suas linhas com `source = 'dev'`.
+
 ---
 
 ## 6. Ficheiros, donos e PRs
@@ -495,7 +501,7 @@ Comandos da secção 7.
 D1 a D11 aprovadas, com estas decisões e acrescentos:
 
 - **D9:** acrescenta-se **só** `"db/seeds/"` ao `write` do `backend-dev`, no PR A, para o security-reviewer rever.
-- **D10:** o seed tem **issue própria** (em inglês), e o PR A fecha-a. O PR B fecha o #25. O branch do PR A usa o número dessa issue.
+- **D10:** o seed tem **issue própria, a #33** (em inglês), e o PR A (`chore/33-dev-seed`) fecha-a. O PR B fecha o #25. O branch do PR A usa o número dessa issue.
 - **P1:** nota para o #7 (o web decide se arredonda antes de enviar). Nada a fazer aqui.
 - **P2:** **rate limit por IP por defeito** (no Caddy). **Pergunta em aberto:** se o endpoint passar a exigir sessão, o limite passa a ser por utilizador? Decide-se quando houver auth e deve constar da secção "Perguntas em aberto" do `docs/produto.md`.
 - **P3:** nomes sintéticos com prefixo `[dev]`.

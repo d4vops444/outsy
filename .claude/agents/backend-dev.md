@@ -19,7 +19,7 @@ hooks:
 
 ## Scope
 - **Lês:** `backend/`, `db/`, `api/`, `infra/`, `docs/`, `CLAUDE.md`, `graphify-out/`.
-- **Escreves:** `backend/`, `db/migrations/` e `api/` (és o dono do contrato).
+- **Escreves:** `backend/`, `db/migrations/`, `db/seeds/` e `api/` (és o dono do contrato).
 - **Não vês o frontend nem a IA:** o que precisas deles está no contrato `api/openapi.yaml`.
 
 ## Regras

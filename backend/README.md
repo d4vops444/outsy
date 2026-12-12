@@ -69,7 +69,7 @@ They start a real PostGIS container with testcontainers, from the image and dige
 This command does not use `@M`: it mounts `backend/` read-only (`:ro`), because the tests only need to read the code. Go writes only to the two cache volumes (and to `/tmp` inside the container).
 
 ```powershell
-docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_RYUK_DISABLED=true -v "${PWD}\backend:/src/backend:ro" -v "${PWD}\db\migrations:/src/db/migrations:ro" -v "${PWD}\infra\docker-compose.yml:/src/infra/docker-compose.yml:ro" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src/backend $GO sh -c 'go vet -tags integration ./... && go test -count=1 -timeout 5m -tags integration ./... -v'
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_RYUK_DISABLED=true -v "${PWD}\backend:/src/backend:ro" -v "${PWD}\db\migrations:/src/db/migrations:ro" -v "${PWD}\db\seeds:/src/db/seeds:ro" -v "${PWD}\infra\docker-compose.yml:/src/infra/docker-compose.yml:ro" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src/backend $GO sh -c 'go vet -tags integration ./... && go test -count=1 -timeout 5m -tags integration ./... -v'
 
 docker ps -a --filter label=org.testcontainers=true      # must be empty afterwards
 ```
@@ -79,7 +79,7 @@ After any failure (or Ctrl+C) run that `docker ps -a` line: a container that is 
 - Without Docker the tests **fail**, they are not skipped: a setup that silently skips them would look green.
 - `-count=1` turns the test cache off: a cached "ok" would not have talked to Docker at all.
 - `-timeout 5m` makes a hung container pull or start fail instead of waiting for the default 10 minutes.
-- `-v /var/run/docker.sock:...` gives the test code full control of your Docker (it can read and write your disk, `infra/.env` included). It appears in this command only. The repository is not mounted as a whole, only `backend/` (read-only), `db/migrations/` and the compose file, and `--env-file` is not used here: the tests use their own database with a random password, never yours.
+- `-v /var/run/docker.sock:...` gives the test code full control of your Docker (it can read and write your disk, `infra/.env` included). It appears in this command only. The repository is not mounted as a whole, only `backend/` (read-only), `db/migrations/`, `db/seeds/` (the seed test reads `dev_places.sql`; without this mount that test fails with a message that says so) and the compose file, and `--env-file` is not used here: the tests use their own database with a random password, never yours.
 - `TESTCONTAINERS_RYUK_DISABLED=true`: Ryuk is a helper container that would remove the test containers if the test process dies. It is an image without a digest that receives the Docker socket, so it is off. The price: a test killed halfway (Ctrl+C, timeout) leaves its container behind. Remove them by hand:
 
   ```powershell
@@ -129,6 +129,32 @@ curl.exe -i http://127.0.0.1:8080/readyz    # 200 {"status":"ok"}; 503 {"status"
 ```
 
 On Windows PowerShell use `curl.exe`, not `curl`. A `/readyz` failure writes its reason (for example a wrong password) to the API log, never to the response. The ping result is reused for 1 second, so repeated calls cost one ping and one WARN line per second at most, and the answer can lag the database by that second. `/readyz` is not a public endpoint: the reverse proxy must not expose it to the internet.
+
+## Development data
+
+[`db/seeds/dev_places.sql`](../db/seeds/dev_places.sql) fills `places` with synthetic data, so the radius query, the endpoint and the map have something to show before the OSM import (issue #6) exists. It is for local development only, never for production.
+
+- **2607 rows**, all named `[dev] ...`: 6 named places (`[dev] Braga 1 km N`, `[dev] Braga 4.5 km E`, `[dev] Braga 6 km N`, `[dev] Guimaraes`, `[dev] Porto`, `[dev] Lisboa`, at the same points as the integration tests) and a deterministic 51 x 51 grid (`[dev] grid 0000` to `[dev] grid 2600`, every 0.02 degrees, lon -8.90 to -7.90 and lat 41.00 to 42.00). No `random()`, no data copied from OpenStreetMap.
+- **Not a migration:** goose and sqlc never read `db/seeds/`, and nothing runs it against a real database by itself (not the API, not `migrate`). The only automatic run is the `seedtest` integration test, which applies it to a throwaway PostGIS container (so CI runs it there too). Against your local database, only you, with the command below.
+- **One transaction:** all of it happens or none of it.
+- **Guard:** if `places` has any row whose name does not start with `[dev] `, the seed stops with `refusing to seed: places has rows that are not [dev] rows` and changes nothing. With `-v ON_ERROR_STOP=1` `psql` also exits with an error.
+- **Idempotent:** it deletes the `[dev] ` rows and inserts them again, so running it twice gives the same 2607 rows (the ids change).
+- **Before the OSM migration:** delete the seed first (command below). The #6 migration adds columns that the `[dev]` rows will not have.
+
+With the stack up (`docker compose -f infra/docker-compose.yml up -d --wait`) and the migrations applied:
+
+```powershell
+# run (or run again)
+Get-Content -Raw db/seeds/dev_places.sql | docker compose -f infra/docker-compose.yml exec -T db psql -U outsy -d outsy -v ON_ERROR_STOP=1
+
+# count: 2607
+docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy -tAc "SELECT count(*) FROM places WHERE name LIKE '[dev] %'"
+
+# delete only the [dev] rows (real rows stay)
+docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy -c "DELETE FROM places WHERE name LIKE '[dev] %'"
+```
+
+`internal/seedtest` tests the file on a real PostGIS container: the count, idempotence, the guard, the delete command and the radius query over the seed. That is why the integration command mounts `db/seeds/` too (the `-v ...\db\seeds:/src/db/seeds:ro` part above).
 
 ## Updating Go
 
