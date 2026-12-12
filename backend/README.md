@@ -4,7 +4,7 @@ Go module `github.com/d4vops444/outsy/backend`. It uses the standard library plu
 
 Two binaries today:
 
-- `cmd/api`: an HTTP API with `GET /healthz` (liveness), `GET /readyz` (readiness: pings the database) and `POST /places/search` (places around a point), structured logs with `log/slog` and graceful shutdown on Ctrl+C or SIGTERM. The contract is [`api/openapi.yaml`](../api/openapi.yaml).
+- `cmd/api`: an HTTP API with `GET /healthz` (liveness), `GET /readyz` (readiness: pings the database) and `POST /places/search` (places around a point), structured logs with `log/slog` and graceful shutdown on Ctrl+C or SIGTERM. The contract is [`api/openapi.yaml`](../api/openapi.yaml). `api -healthcheck` is a second mode of the same binary, used as the container healthcheck (see "Container image").
 - `cmd/migrate`: applies the SQL migrations of [`db/migrations/`](../db/migrations/) (`up`, `down`, `status`).
 
 `internal/db` holds the queries (`query.sql`, the generated Go next to it, and `places.go` with `PlacesNear`, the only way to run the radius query). `internal/dbtest` is the test helper that starts PostGIS. `cmd/worker` (River) arrives with a later issue.
@@ -132,6 +132,46 @@ curl.exe -i http://127.0.0.1:8080/readyz    # 200 {"status":"ok"}; 503 {"status"
 
 On Windows PowerShell use `curl.exe`, not `curl`. A `/readyz` failure writes its reason (for example a wrong password) to the API log, never to the response. The ping result is reused for 1 second, so repeated calls cost one ping and one WARN line per second at most, and the answer can lag the database by that second. `/readyz` is not a public endpoint: the reverse proxy must not expose it to the internet.
 
+## Container image
+
+[`Dockerfile`](Dockerfile) builds the API only (`cmd/api`; the `migrate` tool and the migrations are not in the image, see ADR 0006). The build context is `backend/`, so nothing outside this folder, `infra/.env` included, can reach the build, and [`.dockerignore`](.dockerignore) is an allowlist: `go.mod`, `go.sum`, `cmd/api/` and `internal/` without the tests. A new file in `backend/` stays out of the image unless you list it there.
+
+```powershell
+docker build -t outsy-api backend
+
+# by hand, like the other docker run commands (the stack must be up, see "API with the database")
+docker run --rm -it --init --name outsy-api --network outsy_default --env-file infra/.env -p 127.0.0.1:8080:8080 -e API_ADDR=0.0.0.0:8080 --read-only --cap-drop ALL --security-opt no-new-privileges outsy-api
+```
+
+The command above hands the **whole** `infra/.env` to the container, `POSTGRES_PASSWORD` included. The guarantee that the API does not receive `POSTGRES_PASSWORD` holds only for the `api` service of the compose file.
+
+- **Two stages.** The build stage is the `golang` image with the same tag and digest as the CI; a step fails the build if its Go version is not the `go` line of `go.mod` (an image that is newer or older than the module). The final stage is `gcr.io/distroless/static-debian13:nonroot`, pinned by digest: no shell, no package manager, only the CA certificates, `/etc/passwd` and the binary. It runs as `USER 65532:65532` and the `ENTRYPOINT` is `["/api"]`, in exec form.
+- **Flags.** `CGO_ENABLED=0` (static binary), `-trimpath` (no build paths in the binary), `-ldflags="-s -w"` (no symbol table or DWARF; panic stack traces and the module list that scanners read stay). No `# syntax` line: the BuildKit frontend that ships with Docker already supports `--mount=type=cache`, and that line would pull a frontend by tag from the internet at every build. The cache mounts are not layers.
+- **No secrets, no `HEALTHCHECK`.** The image has no `ARG` or `ENV` of its own: `DATABASE_URL` and the rest arrive at run time. The healthcheck lives in the compose file, where its timings are tuned.
+- **Reproducible build.** The flags above (static binary, no build paths, pinned builder and base images) are what make the binary depend only on the source and the pinned toolchain, not on the machine that builds it. The image has no shell.
+
+### Healthcheck mode
+
+`api -healthcheck` asks the server of the same container for `GET /healthz`, exits 0 on a direct `200` and 1 on anything else (other status, connection refused, 2 s timeout, invalid config), with one line on stderr. It exists because the image has no shell, `curl` or `wget`.
+
+- It reads the same environment as the server (`API_ADDR`, and the `DATABASE_URL` that `loadConfig` always requires), so it must run in the container of the API: `docker exec outsy-api /api -healthcheck`. A wildcard `API_ADDR` (`0.0.0.0`, `::` or no host) is dialled as `127.0.0.1`.
+- The address and the path are fixed: no URL argument, redirects are not followed, no proxy. It never touches the database, and the error line never repeats `DATABASE_URL`.
+- Any other argument is a usage error: exit code 2, and the server does not start.
+- It uses `/healthz` (liveness), not `/readyz`: with the database down the API must stay "healthy" and not be restarted.
+
+```powershell
+docker exec outsy-api /api -healthcheck; $LASTEXITCODE   # 0
+docker run --rm outsy-api -nope; $LASTEXITCODE           # 2, and no "api listening"
+```
+
+### Log level of `/healthz`
+
+The access line of `GET /healthz` (and `HEAD`) that answers `200` is written at `debug`, so a healthcheck every few seconds does not fill the log. Everything else stays at `info`: `/readyz`, errors, a `/healthz` that is not `200` and a panic. Set `LOG_LEVEL=debug` to see the healthcheck again. The line has the same fields as always (`method`, `route`, `status`, `duration`).
+
+### Port 8080
+
+The `docker run` commands above and the `api` service of the compose file all publish `127.0.0.1:8080`: only one can run. Stop one before starting the other (`docker rm -f outsy-api`, or `docker compose -f infra/docker-compose.yml stop api`), or Docker fails with "port is already allocated".
+
 ## Searching places
 
 `POST /places/search` returns the places within `radius_m` metres of a point, nearest first. The contract (fields, limits and errors) is in [`api/openapi.yaml`](../api/openapi.yaml); the decisions are ADR 0004 (the location goes in the body of a POST, never in the URL) and ADR 0005 (the error format).
@@ -195,7 +235,7 @@ docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy -c "DE
 Dependabot does not update these, so change them by hand, in one PR:
 
 1. The `go` line in `go.mod`.
-2. The image tag and digest in `.github/workflows/ci.yml` (two jobs: `go` and `govulncheck`), in this README and in `CLAUDE.md`. Get the digest with `docker buildx imagetools inspect golang:<version>` and use the top `Digest:` line (the multi-arch index, not a per-platform one).
+2. The image tag and digest in `.github/workflows/ci.yml` (two jobs: `go` and `govulncheck`), in this README, in `CLAUDE.md` and in the `FROM golang` line of `backend/Dockerfile` (the build there fails if its Go is not the `go` line of `go.mod`; the distroless line of that file is not Go: refresh its digest with `docker buildx imagetools inspect gcr.io/distroless/static-debian13:nonroot`). Get the digest with `docker buildx imagetools inspect golang:<version>` and use the top `Digest:` line (the multi-arch index, not a per-platform one).
 3. Not Go, but also manual: the gitleaks version and digest in `.github/workflows/ci.yml` and `CLAUDE.md`, and the sqlc version and digest in this README (`$SQLC`) and in `CLAUDE.md`. Get the sqlc digest the same way: `docker buildx imagetools inspect sqlc/sqlc:<version>`. After a sqlc update run `generate` again and commit the result.
 4. Check the `govulncheck` version, even with no Go update: `go get -tool golang.org/x/vuln/cmd/govulncheck@vX.Y.Z`. Dependabot is configured to propose it, but that is not proven yet.
 
