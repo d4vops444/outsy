@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -21,11 +22,12 @@ type pinger interface {
 	Ping(ctx context.Context) error
 }
 
-func routes(logger *slog.Logger, db pinger) http.Handler {
+func routes(logger *slog.Logger, ready pinger, places placesSearcher) http.Handler {
 	mux := http.NewServeMux()
 	// "GET" also serves HEAD and makes the mux answer other methods with 405 + Allow.
 	mux.HandleFunc("GET /healthz", handleHealthz)
-	mux.HandleFunc("GET /readyz", handleReadyz(logger, db))
+	mux.HandleFunc("GET /readyz", handleReadyz(logger, ready))
+	mux.HandleFunc("POST /places/search", handleSearchPlaces(logger, places))
 	return mux
 }
 
@@ -133,7 +135,7 @@ func recoverPanics(logger *slog.Logger, next http.Handler) http.Handler {
 					// Drop what the handler set (cookies, caching, encoding): it does not belong on the 500.
 					clear(rec.Header())
 					maps.Copy(rec.Header(), before)
-					http.Error(rec, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+					writeError(rec, codeInternal)
 					logAccess(logger, r, rec.status, start, slog.Bool("panic", true))
 					return
 				}
@@ -145,6 +147,55 @@ func recoverPanics(logger *slog.Logger, next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(rec, r)
 	})
+}
+
+// The error codes of the API (ADR 0005 and the Error schema in api/openapi.yaml).
+const (
+	codeInvalidBody          = "invalid_body"
+	codeBodyTooLarge         = "body_too_large"
+	codeUnsupportedMediaType = "unsupported_media_type"
+	codeInvalidCoordinates   = "invalid_coordinates"
+	codeInvalidRadius        = "invalid_radius"
+	codeInvalidLimit         = "invalid_limit"
+	codeInternal             = "internal"
+)
+
+// apiError is the body of every error: a code and one fixed sentence per code.
+type apiError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// errorInfo gives the status and the fixed message of a code. The message never carries
+// anything from the request or from a library error: it may hold the user's location.
+func errorInfo(code string) (status int, message string) {
+	switch code {
+	case codeInvalidBody:
+		return http.StatusBadRequest, "The request body is not valid."
+	case codeBodyTooLarge:
+		return http.StatusRequestEntityTooLarge, "The request body is too large."
+	case codeUnsupportedMediaType:
+		return http.StatusUnsupportedMediaType, "The request must have Content-Type application/json."
+	case codeInvalidCoordinates:
+		return http.StatusUnprocessableEntity, "The coordinates are out of range."
+	case codeInvalidRadius:
+		return http.StatusUnprocessableEntity, "The radius is out of range."
+	case codeInvalidLimit:
+		return http.StatusUnprocessableEntity, "The limit is out of range."
+	}
+	return http.StatusInternalServerError, "Internal error." // codeInternal, and any code added without a case
+}
+
+// writeError answers with the status of the code and the JSON error body.
+func writeError(w http.ResponseWriter, code string) {
+	status, message := errorInfo(code)
+	if status == http.StatusInternalServerError {
+		code = codeInternal // an unknown code never reaches the client
+	}
+	body, _ := json.Marshal(apiError{Code: code, Message: message}) // two strings: cannot fail
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
 }
 
 // stackOf lists function, file and line only: debug.Stack also prints argument values.

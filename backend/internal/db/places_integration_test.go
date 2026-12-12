@@ -43,36 +43,15 @@ func run(m *testing.M) int {
 	return m.Run()
 }
 
-// The centre is the Se of Braga. ST_Point takes (lon, lat).
+// The fixtures are shared with the cmd/api tests, so they live in dbtest.
 const (
-	centerLon = -8.4270
-	centerLat = 41.5503
+	centerLon = dbtest.CenterLon
+	centerLat = dbtest.CenterLat
 )
 
-// Deliberately NOT in distance order: the expected order comes from ORDER BY, not from
-// the order of insertion (ids).
-var seedPlaces = []struct {
-	name     string
-	lon, lat float64
-}{
-	{"porto", -8.6110, 41.1496}, // ~47 km: inside the maximum radius
-	{"6km-north", -8.4270, 41.6043},
-	{"4.5km-east", -8.3730, 41.5503}, // east-west degrees are shorter than north-south ones
-	{"lisbon", -9.1393, 38.7223},     // ~320 km: never inside it
-	{"1km-north", -8.4270, 41.5593},
-	{"swapped", 41.5503, -8.4270}, // lat and lon swapped: another continent
-}
-
-// seed fills the table inside tx.
 func seed(t *testing.T, tx pgx.Tx) {
 	t.Helper()
-	for _, p := range seedPlaces {
-		if _, err := tx.Exec(context.Background(),
-			"INSERT INTO places (name, geom) VALUES ($1, ST_Point($2::float8, $3::float8, 4326))",
-			p.name, p.lon, p.lat); err != nil {
-			t.Fatalf("insert %s: %v", p.name, err)
-		}
-	}
+	dbtest.SeedPlaces(t, tx)
 }
 
 func names(rows []PlacesWithinRadiusRow) []string {

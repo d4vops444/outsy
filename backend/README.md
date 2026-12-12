@@ -4,7 +4,7 @@ Go module `github.com/d4vops444/outsy/backend`. It uses the standard library plu
 
 Two binaries today:
 
-- `cmd/api`: an HTTP API with `GET /healthz` (liveness) and `GET /readyz` (readiness: pings the database), structured logs with `log/slog` and graceful shutdown on Ctrl+C or SIGTERM. The contract is [`api/openapi.yaml`](../api/openapi.yaml).
+- `cmd/api`: an HTTP API with `GET /healthz` (liveness), `GET /readyz` (readiness: pings the database) and `POST /places/search` (places around a point), structured logs with `log/slog` and graceful shutdown on Ctrl+C or SIGTERM. The contract is [`api/openapi.yaml`](../api/openapi.yaml).
 - `cmd/migrate`: applies the SQL migrations of [`db/migrations/`](../db/migrations/) (`up`, `down`, `status`).
 
 `internal/db` holds the queries (`query.sql`, the generated Go next to it, and `places.go` with `PlacesNear`, the only way to run the radius query). `internal/dbtest` is the test helper that starts PostGIS. `cmd/worker` (River) arrives with a later issue.
@@ -24,6 +24,8 @@ An empty value counts as unset. Invalid values stop the API before it opens a po
 `DATABASE_URL` lives in `infra/.env` (copy of [`infra/.env.example`](../infra/.env.example)), next to `POSTGRES_PASSWORD`, with the same password (letters and digits only, because it goes inside a URL, and no quotes). Always pass it with `--env-file infra/.env` and never with `-e DATABASE_URL=...`: the PowerShell history is plain text.
 
 The API does not connect at startup: the pool opens connections when needed, so the API starts with Postgres down and `/readyz` answers 503 until it is back.
+
+**`statement_timeout`:** the API pool sets `statement_timeout=5s` on every connection, so no query of the API runs for more than 5 seconds, even one that forgets its context. To use another value, put `statement_timeout=<milliseconds>` in `DATABASE_URL` (for example `...?sslmode=disable&statement_timeout=2000`); a value in the URL wins over the default. It is set in `cmd/api` only: `migrate` has none, because a migration may take long. `/places/search` also gives each search a 2 second deadline, which fires first.
 
 ## Commands
 
@@ -69,7 +71,7 @@ They start a real PostGIS container with testcontainers, from the image and dige
 This command does not use `@M`: it mounts `backend/` read-only (`:ro`), because the tests only need to read the code. Go writes only to the two cache volumes (and to `/tmp` inside the container).
 
 ```powershell
-docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_RYUK_DISABLED=true -v "${PWD}\backend:/src/backend:ro" -v "${PWD}\db\migrations:/src/db/migrations:ro" -v "${PWD}\db\seeds:/src/db/seeds:ro" -v "${PWD}\infra\docker-compose.yml:/src/infra/docker-compose.yml:ro" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src/backend $GO sh -c 'go vet -tags integration ./... && go test -count=1 -timeout 5m -tags integration ./... -v'
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_RYUK_DISABLED=true -v "${PWD}\backend:/src/backend:ro" -v "${PWD}\api:/src/api:ro" -v "${PWD}\db\migrations:/src/db/migrations:ro" -v "${PWD}\db\seeds:/src/db/seeds:ro" -v "${PWD}\infra\docker-compose.yml:/src/infra/docker-compose.yml:ro" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src/backend $GO sh -c 'go vet -tags integration ./... && go test -count=1 -timeout 5m -tags integration ./... -v'
 
 docker ps -a --filter label=org.testcontainers=true      # must be empty afterwards
 ```
@@ -129,6 +131,38 @@ curl.exe -i http://127.0.0.1:8080/readyz    # 200 {"status":"ok"}; 503 {"status"
 ```
 
 On Windows PowerShell use `curl.exe`, not `curl`. A `/readyz` failure writes its reason (for example a wrong password) to the API log, never to the response. The ping result is reused for 1 second, so repeated calls cost one ping and one WARN line per second at most, and the answer can lag the database by that second. `/readyz` is not a public endpoint: the reverse proxy must not expose it to the internet.
+
+## Searching places
+
+`POST /places/search` returns the places within `radius_m` metres of a point, nearest first. The contract (fields, limits and errors) is in [`api/openapi.yaml`](../api/openapi.yaml); the decisions are ADR 0004 (the location goes in the body of a POST, never in the URL) and ADR 0005 (the error format).
+
+```json
+{ "lat": 41.5503, "lon": -8.4270, "radius_m": 5000, "limit": 20 }
+```
+
+`lat`, `lon` and `radius_m` (an integer, in **metres**, 1 to 100000) are required; `limit` (1 to 50, 20 by default) is optional (`null` counts as omitted), and an explicit `0` is an error. Unknown fields are rejected and the body can have 1 KiB at most. The answer is `{"places":[{"id","name","lat","lon","distance_m"}]}` (`[]` when there is nothing) and it never repeats the point you sent.
+
+Errors are `{"code":"...","message":"..."}` with one fixed message per code, and never carry a value from the request:
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `invalid_body` | not JSON, empty, trailing data, unknown field, wrong type (`"41.5"` as text, `5000.5`), `lat`, `lon` or `radius_m` missing or `null` |
+| 413 | `body_too_large` | more than 1 KiB |
+| 415 | `unsupported_media_type` | `Content-Type` is not `application/json` |
+| 422 | `invalid_coordinates`, `invalid_radius`, `invalid_limit` | well formed, but out of the limits |
+| 500 | `internal` | database error, timeout or panic |
+
+Try it with the API running (see "API with the database") and the seed loaded (see "Development data"). The JSON goes through a pipe because the quotes of an inline JSON are mangled by PowerShell when it calls a program; `'@-'` is quoted because a bare `@` is splatting in PowerShell.
+
+```powershell
+$U = "http://127.0.0.1:8080/places/search"
+'{"lat":41.5503,"lon":-8.4270,"radius_m":5000}' | curl.exe -s -i -X POST -H "Content-Type: application/json" --data-binary '@-' $U      # 200, "[dev] Braga 1 km N" first, distance_m about 1000
+'{"lat":91,"lon":-8.4270,"radius_m":5000}'      | curl.exe -s -i -X POST -H "Content-Type: application/json" --data-binary '@-' $U      # 422 invalid_coordinates
+'{"lat":41.5503,"lon":-8.4270}'                 | curl.exe -s -i -X POST -H "Content-Type: application/json" --data-binary '@-' $U      # 400 invalid_body (radius_m missing)
+'{"lat":41.5503,"lon":-8.4270,"radius_m":5000}' | curl.exe -s -i -X POST -H "Content-Type: text/plain" --data-binary '@-' $U            # 415
+```
+
+**Privacy.** The point may be where the user is, so it is in no URL, log line, error or metric. The only log line of a request is the access line (`method`, `route`, `status`, `duration`: never the URL, the body or the address). A database failure adds one ERROR line with the `route` and a `kind` (the SQLSTATE, `timeout` or `other`) and nothing else: no error text, because a driver message could hold the query parameters. pgx has no tracer here and none that logs arguments may be added. After any change, check it: send a search and look for the coordinates in the log (`docker logs outsy-api 2>&1 | Select-String -SimpleMatch "41.5503", "-8.427"` must print nothing).
 
 ## Development data
 
