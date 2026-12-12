@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/d4vops444/outsy/backend/internal/db"
 	"github.com/d4vops444/outsy/backend/internal/dbtest"
 )
 
@@ -53,7 +54,7 @@ func readyz(t *testing.T, url string) (*http.Response, string, string) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	rr := httptest.NewRecorder()
-	routes(logger, pool).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	routes(logger, pool, db.New(pool)).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 	return rr.Result(), rr.Body.String(), logs.String()
 }
 

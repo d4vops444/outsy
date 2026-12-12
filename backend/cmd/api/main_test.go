@@ -97,6 +97,20 @@ func TestRunServesAndShutsDownOnCancel(t *testing.T) {
 		t.Errorf("GET /readyz = %d %q, want 503 {\"status\":\"unavailable\"}", resp.StatusCode, body)
 	}
 
+	// Proves main.go wires the search to the pool: with the database unreachable it is
+	// a 500 in the error format, not a 404.
+	resp, err = http.Post("http://"+addr+"/places/search", "application/json", strings.NewReader(`{"lat":41.5503,"lon":-8.4270,"radius_m":5000}`))
+	if err != nil {
+		t.Fatalf("POST /places/search: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if want := `{"code":"internal","message":"Internal error."}`; resp.StatusCode != http.StatusInternalServerError || string(body) != want {
+		t.Errorf("POST /places/search = %d %q, want 500 %s", resp.StatusCode, body, want)
+	}
+	if got := resp.Header.Get("Content-Type"); got != "application/json" {
+		t.Errorf("POST /places/search Content-Type = %q, want application/json", got)
+	}
 	cancel()
 	select {
 	case err := <-done:
@@ -109,6 +123,13 @@ func TestRunServesAndShutsDownOnCancel(t *testing.T) {
 	for _, msg := range []string{"shutting down", "stopped"} {
 		if !strings.Contains(out.String(), msg) {
 			t.Errorf("logs missing %q: %s", msg, out.String())
+		}
+	}
+	// After the shutdown, when the log is complete. Not "41.55" or "8.427": a timestamp
+	// such as "...:41.553" would be a false alarm.
+	for _, leak := range []string{"41.5503", "-8.427"} {
+		if strings.Contains(out.String(), leak) {
+			t.Errorf("logs contain %q: %s", leak, out.String())
 		}
 	}
 }

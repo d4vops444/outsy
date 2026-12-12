@@ -11,6 +11,8 @@ servers:
 tags:
   - name: ops
     description: Operational endpoints (health checks), not used by the web app.
+  - name: places
+    description: Places (the public catalogue), searched around a point.
 paths:
   /healthz:
     get:
@@ -56,6 +58,101 @@ paths:
                 $ref: "#/components/schemas/ReadyStatus"
               example:
                 status: unavailable
+  /places/search:
+    post:
+      operationId: searchPlaces
+      summary: Places within a radius of a point
+      description: >-
+        Returns the places at most `radius_m` metres from the point, nearest
+        first. The point may be the location of the user, which is why it goes
+        in the body of a POST and never in the URL, so it stays out of access
+        logs, browser history and the Referer header. The server does not
+        store or log it, and the response does not repeat it. Errors are always
+        an `Error` with a fixed message per `code`: none repeats a value from the
+        request. The body must be at most 1 KiB, and `Content-Type` must be
+        `application/json`. Responses are never cached (`Cache-Control: no-store`).
+      tags: [places]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlacesSearchRequest"
+            example:
+              lat: 41.5503
+              lon: -8.427
+              radius_m: 5000
+              limit: 20
+      responses:
+        "200":
+          description: >-
+            The places inside the radius, nearest first. An empty array when
+            there are none.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlacesSearchResponse"
+              example:
+                places:
+                  - id: 12
+                    name: Miradouro
+                    lat: 41.5593
+                    lon: -8.427
+                    distance_m: 1000
+        "400":
+          description: >-
+            The body does not have the right shape: invalid JSON, empty, data
+            after the object, unknown field, wrong type (a number as text, a
+            fractional `radius_m`), or a required field (`lat`, `lon`,
+            `radius_m`) missing or null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: invalid_body
+                message: The request body is not valid.
+        "413":
+          description: The body is larger than 1 KiB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: body_too_large
+                message: The request body is too large.
+        "415":
+          description: '`Content-Type` is missing or is not `application/json` (a `charset` is accepted).'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: unsupported_media_type
+                message: The request must have Content-Type application/json.
+        "422":
+          description: >-
+            The body has the right shape but a value is outside its limits:
+            `invalid_coordinates` (`lat` or `lon`), `invalid_radius` or
+            `invalid_limit`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: invalid_coordinates
+                message: The coordinates are out of range.
+        "500":
+          description: >-
+            Internal error (database, timeout or panic). The body carries no
+            detail.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: internal
+                message: Internal error.
 components:
   schemas:
     HealthStatus:
@@ -74,3 +171,80 @@ components:
         status:
           type: string
           enum: [ok, unavailable]
+    PlacesSearchRequest:
+      type: object
+      required: [lat, lon, radius_m]
+      additionalProperties: false
+      properties:
+        lat:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        lon:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+        radius_m:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100000
+          description: Radius in metres (not km).
+        limit:
+          type: [integer, "null"]
+          format: int32
+          minimum: 1
+          maximum: 50
+          default: 20
+          description: Maximum number of places. An explicit 0 is an error, not "the default". null is treated as omitted.
+    PlacesSearchResponse:
+      type: object
+      required: [places]
+      additionalProperties: false
+      properties:
+        places:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/Place"
+    Place:
+      type: object
+      required: [id, name, lat, lon, distance_m]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        lat:
+          type: number
+          format: double
+        lon:
+          type: number
+          format: double
+        distance_m:
+          type: integer
+          minimum: 0
+          description: Distance from the requested point, rounded to the metre.
+    Error:
+      type: object
+      required: [code, message]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum:
+            - invalid_body
+            - body_too_large
+            - unsupported_media_type
+            - invalid_coordinates
+            - invalid_radius
+            - invalid_limit
+            - internal
+          description: Stable identifier; the web translates it.
+        message:
+          type: string
+          description: One fixed English sentence per code, for debugging. Never carries values from the request.

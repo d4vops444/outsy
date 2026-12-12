@@ -1,8 +1,8 @@
 # 0004. A localização do utilizador vai no corpo de um POST, nunca no URL
 
-- Estado: Proposto
+- Estado: Aceite
 - Data: 2026-12-11
-- Decisor: David Correia (por aprovar)
+- Decisor: aprovado por David Correia, 12 dez 2026
 
 ## Contexto
 

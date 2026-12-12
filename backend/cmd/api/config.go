@@ -9,6 +9,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// defaultStatementTimeout is used when DATABASE_URL does not set a statement_timeout.
+const defaultStatementTimeout = "5s"
+
 // config is everything the API reads from the environment.
 type config struct {
 	Addr      string
@@ -61,6 +64,11 @@ func loadConfig(getenv func(string) string) (config, error) {
 	} else if pc, err := pgxpool.ParseConfig(v); err != nil {
 		errs = append(errs, errors.New("DATABASE_URL must be a valid PostgreSQL connection string"))
 	} else {
+		// Safety net for every query of the API; the handlers have a shorter deadline of
+		// their own. Here and not in shared code: a migration may take longer.
+		if _, ok := pc.ConnConfig.RuntimeParams["statement_timeout"]; !ok {
+			pc.ConnConfig.RuntimeParams["statement_timeout"] = defaultStatementTimeout
+		}
 		cfg.pool = pc
 	}
 

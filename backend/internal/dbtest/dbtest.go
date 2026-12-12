@@ -135,6 +135,39 @@ func Tx(t testing.TB, pool *pgxpool.Pool) pgx.Tx {
 	return tx
 }
 
+// The centre of the shared fixtures is the Se of Braga. ST_Point takes (lon, lat).
+const (
+	CenterLon = -8.4270
+	CenterLat = 41.5503
+)
+
+// Deliberately NOT in distance order: the expected order comes from ORDER BY, not from
+// the order of insertion (ids).
+var seedPlaces = []struct {
+	name     string
+	lon, lat float64
+}{
+	{"porto", -8.6110, 41.1496}, // ~47 km: inside the maximum radius
+	{"6km-north", -8.4270, 41.6043},
+	{"4.5km-east", -8.3730, 41.5503}, // east-west degrees are shorter than north-south ones
+	{"lisbon", -9.1393, 38.7223},     // ~320 km: never inside it
+	{"1km-north", -8.4270, 41.5593},
+	{"swapped", 41.5503, -8.4270}, // lat and lon swapped: another continent
+}
+
+// SeedPlaces fills the places table inside tx with the fixtures above, around
+// (CenterLon, CenterLat). The names are the ones the tests expect back.
+func SeedPlaces(t testing.TB, tx pgx.Tx) {
+	t.Helper()
+	for _, p := range seedPlaces {
+		if _, err := tx.Exec(context.Background(),
+			"INSERT INTO places (name, geom) VALUES ($1, ST_Point($2::float8, $3::float8, 4326))",
+			p.name, p.lon, p.lat); err != nil {
+			t.Fatalf("insert %s: %v", p.name, err)
+		}
+	}
+}
+
 func newProvider(url string) (*goose.Provider, *sql.DB, error) {
 	cfg, err := pgx.ParseConfig(url)
 	if err != nil {

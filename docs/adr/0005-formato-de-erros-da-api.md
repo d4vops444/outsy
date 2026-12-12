@@ -1,8 +1,8 @@
 # 0005. Formato dos erros da API: `{code, message}` fixos, sem eco do pedido
 
-- Estado: Proposto
+- Estado: Aceite
 - Data: 2026-12-11
-- Decisor: David Correia (por aprovar)
+- Decisor: aprovado por David Correia, 12 dez 2026
 
 ## Contexto
 
@@ -53,5 +53,6 @@ valores recebidos (por exemplo `cannot unmarshal number 1e400 into ...`). Plano 
 - As respostas que o próprio `net/http` gera antes do handler (404 e 405 do `ServeMux`,
   400 e 431 de pedidos malformados) continuam em `text/plain`. Não passam pelos nossos
   handlers e não levam dados do pedido.
+- O decoder é o `encoding/json` v1: o `encoding/json/v2` ainda está atrás de `GOEXPERIMENT=jsonv2` no Go 1.27.5 (verificado pelo backend-dev nos fontes). O v1 aceita chaves repetidas (ganha a última) e maiúsculas trocadas, sem impacto, porque a validação corre sobre o valor final.
 - Rever se aparecerem formulários com muitos campos (erros por campo) ou integrações
   externas que esperem RFC 9457.

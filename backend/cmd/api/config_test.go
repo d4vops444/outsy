@@ -149,6 +149,34 @@ func TestLoadConfigDatabaseURL(t *testing.T) {
 	}
 }
 
+// statement_timeout is the safety net of every API query (the handler deadline fires first).
+// It is set here and never in code that cmd/migrate shares: a migration may take long.
+func TestLoadConfigStatementTimeout(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		url  string
+		want string
+	}{
+		{"default when the URL has none", testDBURL, "5s"},
+		{"keyword/value string without one", "host=db user=outsy dbname=outsy", "5s"},
+		{"the one in the URL wins", testDBURL + "&statement_timeout=1000", "1000"},
+		{"the one in a keyword/value string wins", "host=db user=outsy dbname=outsy statement_timeout=250", "250"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := loadConfig(envFrom(map[string]string{"DATABASE_URL": tt.url}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.pool.ConnConfig.RuntimeParams["statement_timeout"]; got != tt.want {
+				t.Errorf("statement_timeout = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // The password must not reach a log line through the config, however it is printed.
 func TestConfigDoesNotLeakPassword(t *testing.T) {
 	t.Parallel()

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/d4vops444/outsy/backend/internal/db"
 )
 
 // Must finish well before docker stop sends SIGKILL (10 s after SIGTERM).
@@ -37,6 +39,8 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 
 	// The pool opens connections on demand, so the API starts even if Postgres is down
 	// and /readyz says 503 until it is back. Close runs after Shutdown (defers run last in, first out).
+	// Do not set a pgx QueryTracer that logs arguments (tracelog does by default): the
+	// arguments of a query can be the location of the user, which never goes to a log.
 	pool, err := pgxpool.NewWithConfig(ctx, cfg.pool)
 	if err != nil {
 		return fmt.Errorf("database pool: %w", err)
@@ -54,7 +58,7 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	}
 
 	srv := &http.Server{
-		Handler:           newHandler(logger, routes(logger, pool)),
+		Handler:           newHandler(logger, routes(logger, pool, db.New(pool))),
 		ReadHeaderTimeout: 5 * time.Second, // slowloris
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second, // streaming handlers extend it with http.ResponseController

@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/d4vops444/outsy/backend/internal/db"
 )
 
 func TestRoutes(t *testing.T) {
@@ -60,7 +62,8 @@ func TestRoutes(t *testing.T) {
 // /readyz answers 503 at once and the other routes do not need a database.
 func testRoutes(t *testing.T) http.Handler {
 	t.Helper()
-	return routes(slog.New(slog.DiscardHandler), unreachablePool(t))
+	pool := unreachablePool(t)
+	return routes(slog.New(slog.DiscardHandler), pool, db.New(pool))
 }
 
 func unreachablePool(t *testing.T) *pgxpool.Pool {
@@ -85,7 +88,8 @@ func TestReadyzUnavailable(t *testing.T) {
 	logger := loggerWithoutTime(&buf)
 	rr := httptest.NewRecorder()
 
-	newHandler(logger, routes(logger, unreachablePool(t))).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	pool := unreachablePool(t)
+	newHandler(logger, routes(logger, pool, db.New(pool))).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 
 	res := rr.Result()
 	if res.StatusCode != http.StatusServiceUnavailable {
@@ -430,6 +434,27 @@ func TestPanicStackHasNoArguments(t *testing.T) {
 	}
 	if strings.Contains(stack, "0x") {
 		t.Errorf("stack contains hex values: %s", stack)
+	}
+}
+
+// The 500 of a panic uses the error format of the API (ADR 0005): JSON, a fixed body.
+func TestPanicResponseIsJSONError(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /t", func(http.ResponseWriter, *http.Request) { panic("leak-41.15") })
+	rr := httptest.NewRecorder()
+
+	newHandler(slog.New(slog.DiscardHandler), mux).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/t", nil))
+
+	res := rr.Result()
+	if res.StatusCode != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", res.StatusCode)
+	}
+	if got := res.Header.Get("Content-Type"); got != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", got)
+	}
+	if want := `{"code":"internal","message":"Internal error."}`; rr.Body.String() != want {
+		t.Errorf("body = %q, want %q", rr.Body.String(), want)
 	}
 }
 
