@@ -6,7 +6,7 @@
   },
   "backend-dev": {
     "read": ["backend/", "db/", "api/", "infra/", "docs/", "CLAUDE.md", "graphify-out/"],
-    "write": ["backend/", "db/migrations/", "api/"],
+    "write": ["backend/", "db/migrations/", "db/seeds/", "api/"],
     "bash": "any"
   },
   "web-dev": {
