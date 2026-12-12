@@ -276,7 +276,7 @@ PT-PT, a tratar por tu, frases curtas e humor seco. Exemplos:
 |---|---|---|
 | **Frontend** | Nuxt (Vue) + TypeScript + Tailwind v4 | SSR nas páginas públicas (SEO) e SPA na app; um código para PC e telemóvel |
 | **PWA** | `@vite-pwa/nuxt` + service worker | Instalável e offline |
-| **Mapa** | MapLibre GL JS + PMTiles (Protomaps) | Open source, sem custo por pedido, funciona offline. **Carrega só quando é preciso (lazy)** |
+| **Mapa** | MapLibre GL JS + PMTiles | Open source, sem custo por pedido, funciona offline. **Carrega só quando é preciso (lazy)** |
 | **API** | Go (routing da stdlib ou chi) + pgx + sqlc | SQL tipado sem ORM; rápido; binário único |
 | **Contrato** | OpenAPI (`api/openapi.yaml`) | Gera o cliente TypeScript para o Nuxt; o contrato é a fonte de verdade |
 | **Workers** | Go + River (fila de jobs em Postgres) | Ingestão OSM, eventos e meteo e jobs agendados, **sem precisar de Redis** |
@@ -395,7 +395,7 @@ outsy/
 | Feriados | Nacionais e municipais | Dados públicos | Os municipais variam por concelho |
 | Travelpayouts (Aviasales Data API) | Preços de voos (F3) | Programa de afiliados; preços em cache das últimas 48 h e calendário por mês | A pesquisa em tempo real só é dada a projetos com 50 000+ utilizadores por mês. A Amadeus fechou o self-service em julho de 2026 |
 | Valhalla | Rotas e isócronas | Open source | Self-host em Docker |
-| Protomaps PMTiles | Mapa base | Dados OSM (ODbL) | Atribuição visível no mapa |
+| PMTiles (extrato do mapa base) | Mapa base | Dados OSM (ODbL) | Atribuição visível no mapa |
 
 ---
 
