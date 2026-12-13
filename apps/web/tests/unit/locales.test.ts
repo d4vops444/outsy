@@ -47,6 +47,34 @@ describe('locales', () => {
     }
   })
 
+  it.each(['en', 'pt-PT'])('%s has the map texts, the MapLibre control labels and the credits', (name) => {
+    const leavesOf = name === 'en' ? enLeaves : ptLeaves
+    for (const key of [
+      'map.label',
+      'map.loading',
+      'map.noWebgl',
+      'map.noData',
+      'map.noDataLink',
+      'map.searchArea',
+      'map.ui.title',
+      'map.ui.zoomIn',
+      'map.ui.zoomOut',
+      'map.ui.resetBearing',
+      'map.credits.toggle',
+      'map.credits.heading',
+      'map.credits.terrain',
+      'map.credits.terrainNote',
+    ]) {
+      expect(leavesOf[key], key).toBeTruthy()
+    }
+  })
+
+  it('the two languages really differ in the map texts (not an untranslated copy)', () => {
+    for (const key of ['map.noData', 'map.searchArea', 'map.ui.zoomIn', 'map.credits.terrainNote']) {
+      expect(ptLeaves[key], key).not.toBe(enLeaves[key])
+    }
+  })
+
   it.each(['en', 'pt-PT'])('%s has the generic and network fallbacks and the list texts', (name) => {
     const leavesOf = name === 'en' ? enLeaves : ptLeaves
     for (const key of ['errors.generic', 'errors.network', 'places.empty', 'places.loading', 'places.count', 'places.retry']) {

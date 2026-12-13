@@ -86,7 +86,8 @@ test.describe('places list', () => {
       await route.fulfill({ status: 200, json: { places: PLACES } })
     })
     await page.goto('/en')
-    await expect(page.getByRole('status')).toHaveText('Looking for places…')
+    // The map has its own status line while it loads: pick the list's.
+    await expect(page.getByRole('status').filter({ hasText: 'Looking for places…' })).toHaveText('Looking for places…')
     release()
     await expect(items(page)).toHaveCount(3)
   })

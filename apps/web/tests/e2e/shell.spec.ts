@@ -40,6 +40,7 @@ test.describe('first screen', () => {
 
   test('the URL carries no hash, query or coordinates, and there are no cookies', async ({ page, context }) => {
     await page.goto('/en')
+    await expect(page.getByText('3 places within 5 km')).toBeVisible() // hydrated: the router has stored its scroll key
     expect(new URL(page.url()).search + new URL(page.url()).hash).toBe('')
     expect(await context.cookies()).toEqual([])
     const stored = await page.evaluate(() => [

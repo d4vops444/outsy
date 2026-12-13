@@ -1,0 +1,52 @@
+/* Overrides for MapLibre's own controls. Loaded after maplibre-gl.css (same lazy chunk), so these win.
+   Targets are at least 44 px (docs/produto.md section 11), focus is always visible, and there is no shadow:
+   the controls are flat Snow squares with a Charcoal outline, like the rest of the interface. */
+.maplibregl-ctrl-top-right {
+  /* Room for the 44 px buttons without touching the edge of a phone. */
+  margin: 0.5rem 0.5rem 0 0;
+}
+
+.maplibregl-ctrl-group {
+  background: #f6f3ee;
+  border: 2px solid #1a1817;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.maplibregl-ctrl-group:not(:empty) {
+  box-shadow: none;
+}
+
+.maplibregl-ctrl-group button {
+  width: 44px;
+  height: 44px;
+}
+
+.maplibregl-ctrl-group button + button {
+  border-top: 2px solid #1a1817;
+}
+
+.maplibregl-ctrl button:focus-visible {
+  /* MapLibre's default is a blue ring; ours is the shared Charcoal outline, drawn inside the button so the group does not clip it. */
+  box-shadow: none;
+  outline: 3px solid #1a1817;
+  outline-offset: -5px;
+}
+
+.maplibregl-ctrl-group button:focus:focus-visible {
+  box-shadow: none;
+}
+
+/* The canvas takes the keyboard focus (arrows, + and -): show it, in Snow, because it sits on a dark map. */
+.maplibregl-canvas:focus-visible {
+  outline: 3px solid #f6f3ee;
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maplibregl-canvas,
+  .maplibregl-ctrl * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -31,10 +31,21 @@ export const test = base.extend<Options & { guard: undefined; searchApi: undefin
     async ({ page, baseURL, allowedProblems }, use) => {
       const problems: string[] = []
       page.on('console', (m) => {
-        if (m.type() === 'error' || m.type() === 'warning') problems.push(`console.${m.type()}: ${m.text()}`)
+        if (m.type() !== 'error' && m.type() !== 'warning') return
+        // Not problems: (1) the browser's own line for the 404 of a map data file that is not installed (the app probes
+        // for it on purpose and falls back); (2) performance notes of the software WebGL used by headless Chromium.
+        if (m.type() === 'error' && /status of 404/.test(m.text()) && m.location().url.includes('/tiles/')) return
+        if (m.type() === 'warning' && m.text().includes('GL Driver Message')) return
+        problems.push(`console.${m.type()}: ${m.text()}`)
       })
       page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`))
-      page.on('requestfailed', (r) => problems.push(`requestfailed: ${r.url()}`))
+      page.on('requestfailed', (r) => {
+        // Only these: a JS chunk or worker, a PMTiles file or a glyph file still loading when the test navigates away is
+        // aborted by the browser. Any other failed request still fails the test.
+        const abortedByNavigation = /\/_nuxt\/[^/?]+\.m?js$|\/tiles\/[^/?]+\.pmtiles$|\/map\/glyphs\//
+        if (r.failure()?.errorText === 'net::ERR_ABORTED' && abortedByNavigation.test(r.url())) return
+        problems.push(`requestfailed: ${r.url()}`)
+      })
       page.on('request', (r) => {
         if (!r.url().startsWith(baseURL!)) problems.push(`off-origin request: ${r.url()}`)
       })

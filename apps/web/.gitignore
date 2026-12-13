@@ -11,3 +11,8 @@ test-results
 .env
 .env.*
 !.env.example
+
+# Map data is mounted here in dev (see README "Map"); only the placeholder is versioned.
+# attribution.json holds licence credits and stays local.
+public/tiles/*
+!public/tiles/.gitkeep
