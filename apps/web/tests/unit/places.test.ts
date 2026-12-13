@@ -8,7 +8,7 @@ describe('placesToGeoJSON', () => {
     expect(geo.features[0]).toEqual({
       type: 'Feature',
       geometry: { type: 'Point', coordinates: [-8.4262, 41.5511] },
-      properties: { id: 2, name: 'Jardim <b>da</b> Sé', distance_m: 1234 },
+      properties: { id: 2, name: 'Jardim <b>da</b> Sé', distance_m: 1234, category: 'other' },
     })
   })
 

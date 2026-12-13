@@ -24,6 +24,9 @@
   --color-ink: var(--color-charcoal);
   --color-ink-muted: var(--color-granite);
   --color-line: #cfc8bd;
+  /* Dark panel next to the dark map: a raised row (hover) and a divider, both visible on Charcoal. */
+  --color-charcoal-raised: #262321;
+  --color-line-dark: #3d3834;
 }
 
 @layer base {

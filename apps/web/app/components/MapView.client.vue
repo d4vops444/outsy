@@ -112,7 +112,7 @@ function searchHere() {
 
     <p v-if="state === 'loading'" role="status" class="absolute left-3 top-3 text-sm text-snow-muted">{{ t('map.loading') }}</p>
     <p v-else-if="state === 'nowebgl'" role="status" class="absolute inset-0 flex items-center justify-center p-6 text-center">{{ t('map.noWebgl') }}</p>
-    <p v-else-if="!hasData" class="absolute bottom-3 left-16 right-3 text-right text-sm text-snow-muted sm:left-auto">
+    <p v-else-if="!hasData" class="absolute bottom-3 left-16 right-3 text-right text-sm text-snow-muted">
       {{ t('map.noData') }}
       <a
         class="underline underline-offset-2"

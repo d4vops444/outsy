@@ -7,12 +7,22 @@
   "nav": {
     "language": "Língua"
   },
+  "panel": {
+    "hide": "Esconder sítios",
+    "show": "Mostrar sítios"
+  },
   "places": {
     "title": "Sítios",
     "empty": "Ainda nada por aqui. Ou é sossego, ou ainda não chegámos a esta zona.",
     "loading": "A procurar sítios…",
     "count": "{n} sítio num raio de {km} km | {n} sítios num raio de {km} km",
-    "retry": "Tentar outra vez"
+    "retry": "Tentar outra vez",
+    "category": {
+      "food": "Comer e beber",
+      "nature": "Natureza",
+      "lodging": "Dormir",
+      "other": "Outros"
+    }
   },
   "map": {
     "label": "Mapa de sítios perto de Braga",
