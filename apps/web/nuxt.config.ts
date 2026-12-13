@@ -3,6 +3,10 @@ import tailwindcss from '@tailwindcss/vite'
 // Dev-only proxy target. Not a secret: it is the address of our own API.
 const apiOrigin = process.env.API_ORIGIN ?? 'http://127.0.0.1:8080'
 
+// Dev server in Docker on Windows: bind mounts do not forward file events, so watch by polling.
+// Set WEB_DEV_POLLING=1 (see README). Off by default: polling costs CPU.
+const watch = process.env.WEB_DEV_POLLING === '1' ? { usePolling: true, interval: 500 } : undefined
+
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
   telemetry: false,
@@ -11,7 +15,8 @@ export default defineNuxtConfig({
 
   modules: ['@nuxtjs/i18n', 'nuxt-security'],
   css: ['~/assets/css/main.css'],
-  vite: { plugins: [tailwindcss()] },
+  vite: { plugins: [tailwindcss()], server: { watch } },
+  watchers: { chokidar: watch },
 
   // Styles stay in external files so `style-src 'self'` needs no 'unsafe-inline'.
   features: { inlineStyles: false },

@@ -3,6 +3,7 @@ import { expect, test } from './fixtures'
 
 test.describe('first screen', () => {
   test('/en renders in English with the landmarks and the empty state', async ({ page }) => {
+    await page.route('**/api/places/search', (route) => route.fulfill({ status: 200, json: { places: [] } }))
     await page.goto('/en')
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
     await expect(page.getByRole('banner')).toBeVisible()
@@ -13,6 +14,7 @@ test.describe('first screen', () => {
   })
 
   test('/pt renders in European Portuguese', async ({ page }) => {
+    await page.route('**/api/places/search', (route) => route.fulfill({ status: 200, json: { places: [] } }))
     await page.goto('/pt')
     await expect(page.locator('html')).toHaveAttribute('lang', 'pt-PT')
     await expect(page.getByText('Ainda nada por aqui. Ou é sossego, ou ainda não chegámos a esta zona.')).toBeVisible()

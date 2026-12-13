@@ -47,10 +47,21 @@ describe('locales', () => {
     }
   })
 
-  it.each(['en', 'pt-PT'])('%s has the generic and network fallbacks and the empty state', (name) => {
+  it.each(['en', 'pt-PT'])('%s has the generic and network fallbacks and the list texts', (name) => {
     const leavesOf = name === 'en' ? enLeaves : ptLeaves
-    for (const key of ['errors.generic', 'errors.network', 'places.empty']) {
+    for (const key of ['errors.generic', 'errors.network', 'places.empty', 'places.loading', 'places.count', 'places.retry']) {
       expect(leavesOf[key], key).toBeTruthy()
+    }
+  })
+})
+
+describe('places.count (singular | plural)', () => {
+  it.each(['en', 'pt-PT'])('%s has two forms, each with {n} and {km}', (name) => {
+    const forms = (name === 'en' ? enLeaves : ptLeaves)['places.count']!.split('|')
+    expect(forms).toHaveLength(2)
+    for (const form of forms) {
+      expect(form).toContain('{n}')
+      expect(form).toContain('{km}')
     }
   })
 })

@@ -9,7 +9,10 @@
   },
   "places": {
     "title": "Places",
-    "empty": "Nothing here yet. Either it's quiet, or we haven't reached this area."
+    "empty": "Nothing here yet. Either it's quiet, or we haven't reached this area.",
+    "loading": "Looking for places…",
+    "count": "{n} place within {km} km | {n} places within {km} km",
+    "retry": "Try again"
   },
   "map": {
     "label": "Map of places near Braga",

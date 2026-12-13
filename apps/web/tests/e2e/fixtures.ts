@@ -1,10 +1,34 @@
 import { expect, test as base } from '@playwright/test'
 
+// The API is simulated: the e2e job does not start the Go API (the contract is guarded by the
+// generated types). Three fixed places, nearest first, as the real API would return them.
+export const PLACES = [
+  { id: 1, name: 'Miradouro do Sameiro', lat: 41.5593, lon: -8.4271, distance_m: 850 },
+  // A name with markup: it must be shown as text, never as HTML (plan 4.3).
+  { id: 2, name: 'Jardim <b>da</b> Sé', lat: 41.5511, lon: -8.4262, distance_m: 1234 },
+  { id: 3, name: 'Bom Jesus', lat: 41.5547, lon: -8.3772, distance_m: 4800 },
+]
+
+type Options = {
+  // Console/page messages a single test accepts on purpose (e.g. the browser logs every HTTP 500).
+  allowedProblems: RegExp | null
+}
+
 // Every test fails on: a console error or warning, a page error, a securitypolicyviolation
 // event, a failed request, or any request that leaves our own origin (ADR 0007).
-export const test = base.extend<{ guard: undefined }>({
+export const test = base.extend<Options & { guard: undefined; searchApi: undefined }>({
+  allowedProblems: [null, { option: true }],
+
+  searchApi: [
+    async ({ page }, use) => {
+      await page.route('**/api/places/search', (route) => route.fulfill({ status: 200, json: { places: PLACES } }))
+      await use(undefined)
+    },
+    { auto: true },
+  ],
+
   guard: [
-    async ({ page, baseURL }, use) => {
+    async ({ page, baseURL, allowedProblems }, use) => {
       const problems: string[] = []
       page.on('console', (m) => {
         if (m.type() === 'error' || m.type() === 'warning') problems.push(`console.${m.type()}: ${m.text()}`)
@@ -28,7 +52,10 @@ export const test = base.extend<{ guard: undefined }>({
         .evaluate(() => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [])
         .catch(() => [])
       expect(violations, 'securitypolicyviolation events').toEqual([])
-      expect(problems, 'console, page and network problems').toEqual([])
+      expect(
+        problems.filter((p) => !allowedProblems?.test(p)),
+        'console, page and network problems',
+      ).toEqual([])
     },
     { auto: true },
   ],

@@ -9,7 +9,10 @@
   },
   "places": {
     "title": "Sítios",
-    "empty": "Ainda nada por aqui. Ou é sossego, ou ainda não chegámos a esta zona."
+    "empty": "Ainda nada por aqui. Ou é sossego, ou ainda não chegámos a esta zona.",
+    "loading": "A procurar sítios…",
+    "count": "{n} sítio num raio de {km} km | {n} sítios num raio de {km} km",
+    "retry": "Tentar outra vez"
   },
   "map": {
     "label": "Mapa de sítios perto de Braga",
