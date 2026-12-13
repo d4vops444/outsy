@@ -29,7 +29,11 @@ __pycache__/
 .ruff_cache/
 
 # Dados pesados (extratos OSM, tiles, dados do Valhalla)
-data/
+/data/
+# Fontes dos dados do mapa (URLs, imagem da ferramenta, creditos completos): locais, nunca versionadas
+infra/tiles/sources.local*
+!infra/tiles/sources.local.example
+infra/tiles/*.local.md
 *.osm.pbf
 *.pmtiles
 
