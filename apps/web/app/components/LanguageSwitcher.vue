@@ -17,7 +17,7 @@ const items = computed(() =>
           :hreflang="item.lang"
           :aria-label="item.name"
           :aria-current="item.code === locale ? 'true' : undefined"
-          class="inline-flex min-h-11 min-w-11 items-center justify-center px-3 text-sm font-medium underline-offset-4 aria-[current=true]:bg-ink aria-[current=true]:text-surface"
+          class="inline-flex min-h-11 min-w-11 items-center justify-center px-3 text-sm font-medium underline-offset-4 aria-[current=true]:bg-snow aria-[current=true]:text-charcoal"
           :class="item.code === locale ? '' : 'hover:underline'"
         >
           {{ item.label }}

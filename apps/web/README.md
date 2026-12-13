@@ -3,7 +3,8 @@
 Nuxt + TypeScript + Tailwind v4: the same product on mobile and desktop. Built in steps (plan `docs/plans/7-web-mapa-3d.md`):
 the skeleton (issue [#41](https://github.com/d4vops444/outsy/issues/41): shell, i18n EN / PT-PT, security headers, test setup),
 the places list from the API (issue [#42](https://github.com/d4vops444/outsy/issues/42): generated API client, `/api` proxy, `usePlacesSearch`,
-`PlacesList`) and the 3D map (issue [#44](https://github.com/d4vops444/outsy/issues/44): dark MapLibre map, brand palette and fonts, see [Map](#map)).
+`PlacesList`) the 3D map (issue [#44](https://github.com/d4vops444/outsy/issues/44): dark MapLibre map, brand palette and fonts, see [Map](#map))
+and its look (issue [#53](https://github.com/d4vops444/outsy/issues/53): night style, category markers, credits button, collapsible panel, see [The look](#the-look-issue-53)).
 
 > Resumo (PT): esqueleto do web com Nuxt, Tailwind v4, i18n (`/` em inglês, `/pt` em português, deteção pelo browser),
 > CSP restrita e cabeçalhos de segurança no build de produção, testes unitários (Vitest) e e2e (Playwright + axe),
@@ -34,7 +35,7 @@ npm run test:e2e        # needs `npm run build` first: it tests the production b
 | `typecheck` | `nuxt typecheck` (vue-tsc, project references via `tsconfig.json`) |
 | `test` | Vitest unit tests (`tests/unit`) |
 | `check:locales` | Only the locale tests: same keys in `en` and `pt-PT`, and every `Error.code` of `api/openapi.yaml` is translated |
-| `check:bundle` | Starts the built server on a free port, reads `/en`, and fails if the initial JS passes 150 KB gzip (the lazy map chunk does not count). Needs a build. **Budget used with the map: about 111 KB of 150 KB** (the skeleton used 104 KB) |
+| `check:bundle` | Starts the built server on a free port, reads `/en`, and fails if the initial JS passes 150 KB gzip (the lazy map chunk does not count). Needs a build. **Budget used with the map: about 112 KB of 150 KB** (the skeleton used 104 KB) |
 | `test:e2e` | Playwright against `node .output/server/index.mjs`, Chromium at 1440x900 and 390x844 (with software WebGL flags, see [Map](#map)). `E2E_PORT` changes the port of that server; `E2E_BASE_URL` tests an already running server instead (and starts none) |
 | `ci` | prepare + `check:api` + lint + typecheck + unit tests + build + bundle budget (everything except e2e); the CI workflow calls this and `test:e2e` |
 
@@ -109,7 +110,7 @@ The `nuxt-security` module worked with Nuxt 4.7.1, so plan B (hashes per script)
 
 ## Map
 
-A dark 3D map (MapLibre GL JS): extruded buildings with lighter roofs than walls, relief (`raster-dem` terrain and hillshade), a sky at the horizon,
+A dark 3D map (MapLibre GL JS): extruded buildings with lighter roofs than walls, relief (`raster-dem` terrain and hillshade), a sky and fog at the horizon,
 pitch 60 degrees, opening on the Se of Braga. The style is ours, written in `app/map/style.ts` as a pure function (validated against the MapLibre style
 specification by a unit test). Palette and fonts follow `docs/produto.md` section 9: Atkinson Hyperlegible (text) and Newsreader (titles) from the
 `@fontsource` packages (SIL OFL, latin subset, `font-display: swap`, served by us), tokens in `@theme` of `app/assets/css/main.css`.
@@ -146,8 +147,8 @@ The elevation data comes with licences that require credit. So the relief (`rast
 `/tiles/attribution.json` loaded and is valid (a non-empty array of `{ "text": string, "href"?: string }`; any bad item invalidates the file) **and** the terrain file exists.
 `buildStyle` enforces it again (its `terrain` option is the list of credits). Only the unit test checks that, without credits, the style has no terrain at all; the e2e tests check that no terrain tile is requested with invalid credits, but they need map data, so they skip themselves in CI (run them with `E2E_BASE_URL`).
 The credits are read at runtime (the providers are not named in this repository), shown by `MapAttribution.vue` as text (a link only if `https`, with
-`rel="noopener noreferrer"`, never `innerHTML`), next to "© OpenStreetMap contributors", MapLibre and a note that the terrain was cropped and adapted. Below 640 px
-the credits are behind a compact "i" button; from 640 px they are open.
+`rel="noopener noreferrer"`, never `innerHTML`), next to "© OpenStreetMap contributors", MapLibre and a note that the terrain was cropped and adapted. They are always behind a compact "i" button
+(44 px), opened only by a click and closed by a second click, Esc (the focus goes back to the button), a click outside, or Tab leaving them; see [The look](#the-look-issue-53).
 
 Generate the file from the local sources table (a markdown file with a `## Terrain ...` section and a pipe table `id | name | producer (verbatim) | licence | resolution (m) | access year`;
 the 3rd column is the credit text) and, optionally, the terrain PMTiles (its metadata `attribution` adds the credit of whoever produced the tiles):
@@ -173,9 +174,15 @@ Without `ATTRIBUTION_TABLE` it is skipped with the reason printed, **unless `REQ
 
 ### Heights are visual, not data
 
-Buildings are extruded with `height` when OpenStreetMap has it (about a quarter of the buildings in a Braga tile do). Otherwise the height is a guess by type
-(`kind_detail`: house 6 m, apartments 18 m, church 12 m and so on, 9 m by default), and never below `min_height + 2`. **It is for looks only: it says nothing about any real building.**
-Only `kind = building` is drawn: the schema also has `building_part`, which shares the footprint and would z-fight with it. See `buildingHeightExpression` in `app/map/style.ts`.
+Buildings are extruded with `height` when OpenStreetMap has it (about 30% of the buildings in the Braga extract do: 4745 of 15647 in a 7x7 tile sample at z15). Otherwise the height is a guess
+**inside a range** (by type when `kind_detail` says it: house 5 to 8 m, apartments 14 to 24 m and so on; 6 to 14 m by default), where the position in the range comes from a hash of the
+feature id, so the city is not flat and not uniform, and a building keeps its height between tiles, zooms and reloads. It is never below `min_height + 2`.
+**It is for looks only: it says nothing about any real building.** Only `kind = building` is drawn: the schema also has `building_part`, which shares the footprint and would z-fight with it.
+See `buildingHeightExpression` and `stableFractionExpression` in `app/map/style.ts` (a pure MapLibre expression, no code runs per building).
+
+What the tiles really contain (measured on `data/tiles/basemap.pmtiles`, see the tests): every feature has a **numeric id** (large, below 2^53, evenly spread modulo a prime), so `['id']` is a stable property;
+`kind = building` features have **no `kind_detail`** (only `building_part` does), so in practice the default range is what runs and the per-type ranges wait for data that carries the type;
+without a numeric id the guess falls back to the middle of the range.
 
 ### Behaviour
 
@@ -183,10 +190,51 @@ Only `kind = building` is drawn: the schema also has `building_part`, which shar
 - **MapLibre 6**: it has no separate CSP build any more; the same rule is met by serving our own worker file (`setWorkerUrl` with the Vite `?url` import of `maplibre-gl-worker.mjs`), a same-origin module worker, so `worker-src 'self'` is enough (the CSP still allows `blob:` as a safety net, nothing uses it).
 - **Privacy**: `hash: false` (the position never reaches the URL), `antialias: false`, `pixelRatio` capped at 2, `maxPitch: 70`. MapLibre errors are not logged (they can carry tile URLs).
 - **Search this area**: the button appears after the user moves the map (mouse, touch, keyboard or the zoom buttons; not after code moves it), hides while a search runs, and searches 5 km around the map centre through `usePlacesSearch` (so `roundCoord` always applies).
-  The places are a GeoJSON source drawn as Amber circles with a Charcoal outline plus text labels (no sprites). Clicking a list item centres the map (`jumpTo` with `prefers-reduced-motion`, `flyTo` otherwise); clicking a marker selects its list item.
+  The places are a GeoJSON source drawn as discs coloured by category with a glyph and a label (see [The look](#the-look-issue-53)). Clicking a list card centres the map (`jumpTo` with `prefers-reduced-motion`, `flyTo` otherwise) and highlights the marker; clicking a marker selects its card and scrolls it into view.
 - **Accessibility**: the places list comes first in the DOM (and in the Tab order) on purpose: it is the text alternative of the map, so keyboard and screen-reader users reach it before the map. The map region has an `aria-label`; MapLibre's controls are translated (`locale`), at least 44 px, with a visible focus (`app/map/map.css`); the list is the text alternative of the map.
 - **Labels (glyphs)**: `public/map/glyphs/<font>/<range>.pbf`, Noto Sans Regular and Medium, ranges 0-255, 256-511 and 8192-8447 (Latin and punctuation), SIL Open Font License 1.1, licence in `public/map/glyphs/LICENSE-OFL.txt`. Labels in other scripts do not render.
 - **e2e and WebGL**: headless Chromium has no GPU, so `playwright.config.ts` starts it with `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist` (software WebGL). The tests that need real map data skip themselves when the server has no `/tiles`; run them with `E2E_BASE_URL` against the dev server above.
+
+## The look (issue #53)
+
+Style and interface only: same data sources, same CSP, same credits (the credits e2e still guards them).
+
+- **Night base** (`app/map/style.ts`, `MAP` palette): slate land, dark blue water (`#0D2238`), dark green parks, grey streets, navy buildings with a vertical gradient (walls darken towards the ground), a neutral warm hillshade so the terrain never merges with the cool buildings.
+  Sky and fog: dark night sky, a faint glow and fog at the horizon.
+- **Roads**: minor streets and paths are discreet grey; `highway` and `major_road` are amber (tertiary roads and `medium_road` are a lighter grey: in a town they are most of the streets), with a wide blurred amber line under the amber ones (`roads-glow`, drawn before every road line).
+- **Towers**: buildings with a real OSM `height` above 40 m (`TOWER_HEIGHT`) are a second layer, lighter, cooler and 88% opaque so they read as glass. A guessed height never reaches 40 m, so towers are always real data.
+  MapLibre has no specular reflection; "glassy" is colour, roof colour and opacity only.
+- **Layers used**: only `earth`, `landuse`, `water`, `roads`, `buildings` and `places`, which exist in the tiles (a unit test lists them). `pois`, `landcover` and `boundaries` exist too and are not used.
+- **Markers**: a bigger disc (22 to 34 px) with a Charcoal outline and a soft glow in its category colour, a Charcoal glyph on top, and a label with a dark halo. Labels are placed around the markers (top, bottom, right or left, nearest place wins a collision), so they do not overlap.
+  The glyphs are drawn in code: SVG path data in `app/map/categories.ts` is painted on a canvas with `Path2D` and registered with `map.addImage` (`mapView.ts`); the list cards draw the same path in an inline `<svg>`. No sprite file, no download, nothing for the CSP to allow.
+  The selected place has a bigger disc with a Snow ring.
+
+### Categories: the API does not have them yet
+
+**The API `Place` has no category field** (`api/openapi.yaml`, and the `places` table has none either), and the web does not touch the contract. So the whole machinery exists and runs with one value:
+
+| Piece | Where |
+|---|---|
+| `Category` (`food`, `nature`, `lodging`, `other`), colour and icon of each | `app/map/categories.ts` (`CATEGORY_LOOK`) |
+| **`categoryOf(place)`**: the only place that decides a category. **Returns `'other'` for every place today** | `app/map/categories.ts` |
+| The GeoJSON `category` property that the marker layers read (colour and glyph) | `placesToGeoJSON` in `app/map/places.ts` |
+| The card icon and label | `app/components/PlacesList.vue` (the label is shown when the category is not `other`) |
+| Labels in both languages | `places.category.*` in `i18n/locales` |
+
+**Nothing is guessed from the name** (a "Restaurante" is not food until the data says so). When the API exposes a category, only `categoryOf` changes (plus `npm run gen:api`); a unit test reads the contract and fails the day `Place` gains a category, as a reminder.
+Colours: food orange, nature green, lodging purple, other neutral; every pair (Charcoal glyph on the colour, and the colour on the map) is tested for at least 3:1.
+
+### Credits button
+
+`MapAttribution.vue`: an "i" button (44 px, `aria-expanded`, `aria-controls`) at the bottom left of the map on every screen size. Closed at first; one click opens ALL the credits (OpenStreetMap, MapLibre and the terrain credits with the adaptation note) and moves the focus to them.
+Esc closes and returns the focus to the button; a click or tap outside (the map included) closes; Tab leaving the box closes.
+
+### Places panel
+
+One state (`panelOpen`, `pages/index.vue`) for both layouts. On a PC it is a 360 px side panel with a tab on the edge of the map (`Hide places` / `Show places`); on a phone it is a bottom sheet under the map with a handle button (44 px), so the map is never covered.
+Collapsed means `display: none`: out of the Tab order and the accessibility tree, and the map takes the room (MapLibre follows the container size). The panel is dark like the map (Charcoal, Snow text, `snow-muted` for secondary text).
+The list rows are cards: category icon, name, distance, category label. Selection already existed (`selectedId`, `aria-current`, `focusRequest`) and is reused: a card click selects and centres the map on it, a marker click selects the card and scrolls it into view (also when the panel is opened later).
+Not done: dragging the sheet with a finger (it opens and closes with the handle).
 
 ## i18n
 
@@ -205,4 +253,4 @@ Never put a secret in `NUXT_PUBLIC_*` or in `API_ORIGIN`: they are public by des
 
 ## Not yet
 
-Geolocation, PWA / offline, the light map theme, sprites and pins (they come with `docs/design.md`).
+Geolocation, PWA / offline, the light map theme, the final pins of `docs/design.md`, real categories (they need the API), dragging the bottom sheet.

@@ -218,23 +218,89 @@ test.describe('map accessibility', () => {
     })
   }
 
-  test('the credits are compact below 640 px (a button) and open from 640 px', async ({ page, viewport }) => {
+  test('the credits are a compact "i" button at every size: closed at first, all credits inside after one click', async ({ page }) => {
     await page.goto('/en')
     await canvasReady(page)
     const osm = page.getByRole('link', { name: '© OpenStreetMap contributors' })
     const toggle = page.getByRole('button', { name: 'Map credits and licences' })
-    if (viewport!.width < 640) {
-      await expect(osm).toBeHidden()
-      await toggle.click()
-      await expect(osm).toBeVisible()
-      await expect(osm).toHaveAttribute('href', 'https://www.openstreetmap.org/copyright')
-      await expect(osm).toHaveAttribute('rel', 'noopener noreferrer')
-      await toggle.click()
-      await expect(osm).toBeHidden()
-    } else {
-      await expect(toggle).toBeHidden()
-      await expect(osm).toBeVisible()
-    }
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    const box = (await toggle.boundingBox())!
+    expect(box.width).toBeGreaterThanOrEqual(44)
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    await expect(osm).toBeHidden()
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(osm).toBeVisible()
+    await expect(osm).toHaveAttribute('href', 'https://www.openstreetmap.org/copyright')
+    await expect(osm).toHaveAttribute('rel', 'noopener noreferrer')
+    await expect(page.getByRole('link', { name: 'MapLibre' })).toBeVisible()
+    await expect(page.locator('#map-credits')).toBeFocused() // focus moves to the credits
+    await toggle.click()
+    await expect(osm).toBeHidden()
+  })
+
+  test('the credits close with Esc (focus goes back to the button) and with a click outside', async ({ page }) => {
+    await page.goto('/en')
+    await canvasReady(page)
+    const osm = page.getByRole('link', { name: '© OpenStreetMap contributors' })
+    const toggle = page.getByRole('button', { name: 'Map credits and licences' })
+    await toggle.click()
+    await expect(osm).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(osm).toBeHidden()
+    await expect(toggle).toBeFocused()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+    await toggle.click()
+    await expect(osm).toBeVisible()
+    await page.getByRole('heading', { name: 'Places', level: 2 }).click() // outside the map
+    await expect(osm).toBeHidden()
+    await toggle.click()
+    await expect(osm).toBeVisible()
+    await canvas(page).click({ position: { x: 100, y: 10 } }) // the map itself (top edge: the open credits cover the middle on a phone)
+    await expect(osm).toBeHidden()
+  })
+})
+
+test.describe('places panel', () => {
+  test('hides and shows the places (side panel on a PC, bottom sheet on a phone), keeping the toggle reachable', async ({ page, viewport }) => {
+    await page.goto('/en')
+    await canvasReady(page)
+    const wide = viewport!.width >= 768
+    const toggle = page.getByRole('button', { name: /^(Hide|Show) places$/ }).locator('visible=true')
+    await expect(toggle).toHaveCount(1) // the PC tab or the phone handle, never both
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    const box = (await toggle.boundingBox())!
+    expect(box.width).toBeGreaterThanOrEqual(44)
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    await expect(items(page)).toHaveCount(3)
+    const mapBefore = (await page.getByRole('region', { name: MAP_NAME.en }).boundingBox())!
+
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(toggle).toHaveAccessibleName('Show places')
+    await expect(page.getByRole('heading', { name: 'Places', level: 2 })).toBeHidden() // out of the page, so out of the Tab order too
+    const mapAfter = (await page.getByRole('region', { name: MAP_NAME.en }).boundingBox())!
+    if (wide) expect(mapAfter.width).toBeGreaterThan(mapBefore.width)
+    else expect(mapAfter.height).toBeGreaterThan(mapBefore.height)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(items(page)).toHaveCount(3)
+    await expect(items(page).first()).toBeVisible()
+  })
+
+  test('the cards show the category icon, the name and the distance; a card selects its place', async ({ page }) => {
+    await page.goto('/en')
+    const first = items(page).first()
+    await expect(first.locator('svg[aria-hidden="true"]')).toHaveCount(1)
+    await expect(first).toContainText('Miradouro do Sameiro')
+    await expect(first).toContainText('850 m')
+    // Category "other" has an icon but no label: the contract has no category yet (see README).
+    await expect(first).not.toContainText('Other')
+    await first.getByRole('button').click()
+    await expect(first.getByRole('button')).toHaveAttribute('aria-current', 'true')
   })
 })
 

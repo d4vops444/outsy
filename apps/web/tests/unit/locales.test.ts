@@ -70,14 +70,27 @@ describe('locales', () => {
   })
 
   it('the two languages really differ in the map texts (not an untranslated copy)', () => {
-    for (const key of ['map.noData', 'map.searchArea', 'map.ui.zoomIn', 'map.credits.terrainNote']) {
+    for (const key of ['map.noData', 'map.searchArea', 'map.ui.zoomIn', 'map.credits.terrainNote', 'panel.hide', 'places.category.food']) {
       expect(ptLeaves[key], key).not.toBe(enLeaves[key])
     }
   })
 
   it.each(['en', 'pt-PT'])('%s has the generic and network fallbacks and the list texts', (name) => {
     const leavesOf = name === 'en' ? enLeaves : ptLeaves
-    for (const key of ['errors.generic', 'errors.network', 'places.empty', 'places.loading', 'places.count', 'places.retry']) {
+    for (const key of [
+      'errors.generic',
+      'errors.network',
+      'places.empty',
+      'places.loading',
+      'places.count',
+      'places.retry',
+      'places.category.food',
+      'places.category.nature',
+      'places.category.lodging',
+      'places.category.other',
+      'panel.hide',
+      'panel.show',
+    ]) {
       expect(leavesOf[key], key).toBeTruthy()
     }
   })

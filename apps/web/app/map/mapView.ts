@@ -8,6 +8,8 @@ import { Protocol } from 'pmtiles'
 // MapLibre's default worker URL is derived from the bundle's own URL, which does not exist after bundling.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import type { Place } from '../composables/usePlacesSearch'
+import { CATEGORIES, CATEGORY_LOOK, GLYPH_COLOR, GLYPH_PREFIX } from './categories'
+import type { Category } from './categories'
 import type { Credit } from './credits'
 import { placesToGeoJSON } from './places'
 import { buildStyle, CAMERA, LAYER_PLACES_CIRCLE, LAYER_PLACES_HIT, LAYER_PLACES_SELECTED, PLACES_SOURCE } from './style'
@@ -34,6 +36,23 @@ export type MapHandle = {
   getCenter: () => { lat: number; lon: number }
   focusCanvas: () => void
   destroy: () => void
+}
+
+// One glyph per category, drawn on a canvas from the SVG path in categories.ts (no sprite file, nothing to download).
+// 48 px at pixelRatio 2 = 24 CSS px; Charcoal on the disc colour. Without a 2D canvas the disc alone still marks the place.
+function glyphImage(category: Category): ImageData | null {
+  const size = 48
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.scale(size / 24, size / 24)
+  ctx.strokeStyle = GLYPH_COLOR
+  ctx.lineWidth = 2.2
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.stroke(new Path2D(CATEGORY_LOOK[category].icon))
+  return ctx.getImageData(0, 0, size, size)
 }
 
 let ready = false
@@ -81,6 +100,10 @@ export function mountMap(o: MapOptions): MapHandle {
   // Our places live in a GeoJSON source of the style itself: they can be drawn as soon as the style is parsed, without
   // waiting for the first tiles ('load').
   map.once('style.load', () => {
+    for (const category of CATEGORIES) {
+      const image = glyphImage(category)
+      if (image) map.addImage(GLYPH_PREFIX + category, image, { pixelRatio: 2 })
+    }
     loaded = true
     apply()
   })

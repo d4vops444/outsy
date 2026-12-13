@@ -7,12 +7,22 @@
   "nav": {
     "language": "Language"
   },
+  "panel": {
+    "hide": "Hide places",
+    "show": "Show places"
+  },
   "places": {
     "title": "Places",
     "empty": "Nothing here yet. Either it's quiet, or we haven't reached this area.",
     "loading": "Looking for places…",
     "count": "{n} place within {km} km | {n} places within {km} km",
-    "retry": "Try again"
+    "retry": "Try again",
+    "category": {
+      "food": "Food and drink",
+      "nature": "Nature",
+      "lodging": "Places to stay",
+      "other": "Other"
+    }
   },
   "map": {
     "label": "Map of places near Braga",

@@ -12,8 +12,8 @@ useHead({
 </script>
 
 <template>
-  <div class="flex h-dvh flex-col bg-surface text-ink">
-    <header class="flex items-center justify-between gap-4 border-b border-line px-4 py-2">
+  <div class="on-dark flex h-dvh flex-col bg-charcoal text-snow">
+    <header class="flex items-center justify-between gap-4 border-b border-line-dark px-4 py-2">
       <p class="font-display text-xl font-semibold">{{ t('app.name') }}</p>
       <LanguageSwitcher />
     </header>
