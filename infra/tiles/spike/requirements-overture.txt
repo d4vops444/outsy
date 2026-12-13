@@ -1,0 +1,11 @@
+# Measurement only (overture-compare.py and the official CLI). Exact versions of the full tree, wheels only.
+# No hashes yet: add --require-hashes if this ever leaves the spike.
+click==8.5.1
+colorama==0.4.6
+msgspec==0.23.0
+numpy==2.5.5
+overturemaps==2.1.2
+pyarrow==26.0.1
+pyfiglet==1.0.4
+shapely==2.2.0
+tqdm==4.70.1

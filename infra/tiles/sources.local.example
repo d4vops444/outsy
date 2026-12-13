@@ -1,0 +1,8 @@
+# Copy to infra/tiles/sources.local (git-ignored) and fill in the real values.
+# Plain KEY=value lines, no quotes. Never commit the real file.
+T1_URL=https://example.invalid/basemap/YYYYMMDD.pmtiles
+E1_URL=https://example.invalid/terrain/main.pmtiles
+E1_BASE_URL=https://example.invalid/terrain
+E1_MANIFEST_URL=https://example.invalid/terrain/manifest.json
+E1_REGIONAL_NAME=regional-file-name
+PMTILES_IMAGE=<registry>/<name>:<tag>@sha256:<digest>
