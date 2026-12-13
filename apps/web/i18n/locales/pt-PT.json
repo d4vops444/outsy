@@ -16,7 +16,23 @@
   },
   "map": {
     "label": "Mapa de sítios perto de Braga",
-    "placeholder": "O mapa ainda não está carregado."
+    "loading": "A carregar o mapa…",
+    "noWebgl": "Este browser não consegue desenhar o mapa (o WebGL está desligado ou não é suportado). A lista de sítios continua a funcionar.",
+    "noData": "Dados do mapa não instalados.",
+    "noDataLink": "Como instalar",
+    "searchArea": "Pesquisar esta zona",
+    "ui": {
+      "title": "Mapa",
+      "zoomIn": "Aumentar",
+      "zoomOut": "Diminuir",
+      "resetBearing": "Repor a orientação para norte"
+    },
+    "credits": {
+      "toggle": "Créditos e licenças do mapa",
+      "heading": "Créditos do mapa",
+      "terrain": "Terreno:",
+      "terrainNote": "Os dados de terreno foram recortados e adaptados para este mapa."
+    }
   },
   "errors": {
     "invalid_body": "Não conseguimos ler o pedido. Tenta outra vez.",

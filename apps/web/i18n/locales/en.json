@@ -16,7 +16,23 @@
   },
   "map": {
     "label": "Map of places near Braga",
-    "placeholder": "The map is not loaded yet."
+    "loading": "Loading the map…",
+    "noWebgl": "This browser can't draw the map (WebGL is off or not supported). The list of places still works.",
+    "noData": "Map data not installed.",
+    "noDataLink": "How to install it",
+    "searchArea": "Search this area",
+    "ui": {
+      "title": "Map",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "resetBearing": "Reset bearing to north"
+    },
+    "credits": {
+      "toggle": "Map credits and licences",
+      "heading": "Map credits",
+      "terrain": "Terrain:",
+      "terrainNote": "Terrain data was cropped and adapted for this map."
+    }
   },
   "errors": {
     "invalid_body": "We couldn't read that request. Please try again.",

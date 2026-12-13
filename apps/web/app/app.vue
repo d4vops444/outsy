@@ -14,7 +14,7 @@ useHead({
 <template>
   <div class="flex h-dvh flex-col bg-surface text-ink">
     <header class="flex items-center justify-between gap-4 border-b border-line px-4 py-2">
-      <p class="text-lg font-semibold">{{ t('app.name') }}</p>
+      <p class="font-display text-xl font-semibold">{{ t('app.name') }}</p>
       <LanguageSwitcher />
     </header>
     <NuxtPage />

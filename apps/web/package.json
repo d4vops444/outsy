@@ -22,15 +22,20 @@
     "ci": "npm run prepare:nuxt && npm run check:api && npm run lint && npm run typecheck && npm run test && npm run build && npm run check:bundle"
   },
   "dependencies": {
+    "@fontsource/atkinson-hyperlegible": "5.3.1",
+    "@fontsource/newsreader": "5.3.1",
     "@nuxtjs/i18n": "10.8.0",
+    "maplibre-gl": "6.22.0",
     "nuxt": "4.7.1",
     "nuxt-security": "2.7.0",
     "openapi-fetch": "0.17.0",
+    "pmtiles": "4.5.0",
     "vue": "3.5.47",
     "vue-router": "5.7.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
+    "@maplibre/maplibre-gl-style-spec": "27.3.0",
     "@nuxt/eslint-config": "1.17.0",
     "@playwright/test": "1.66.0",
     "@tailwindcss/vite": "4.3.5",

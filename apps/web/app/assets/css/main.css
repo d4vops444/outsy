@@ -1,13 +1,29 @@
 @import "tailwindcss";
+/* Fonts served by us from the npm packages (SIL OFL, latin subset, font-display: swap). No external requests. */
+@import "@fontsource/atkinson-hyperlegible/latin-400.css";
+@import "@fontsource/atkinson-hyperlegible/latin-700.css";
+@import "@fontsource/newsreader/latin-600.css";
 
-/* Neutral tokens only. The brand palette and fonts arrive in the map PR (#44). */
-@theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --color-surface: #ffffff;
-  --color-surface-muted: #f4f4f5;
-  --color-ink: #18181b;
-  --color-ink-muted: #52525b;
-  --color-line: #d4d4d8;
+/* Palette and fonts of docs/produto.md section 9. `static`: every token exists as a CSS variable even if no class uses it
+   (the map styles read them). Amber is never text on a light background; on top of amber only Charcoal text. */
+@theme static {
+  --font-sans: "Atkinson Hyperlegible", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Newsreader", ui-serif, Georgia, "Times New Roman", serif;
+
+  --color-snow: #f6f3ee;
+  --color-charcoal: #1a1817;
+  --color-granite: #57524c;
+  --color-amber: #f5a623;
+  --color-tawny: #8a5226;
+  --color-moss: #2f6b4f;
+  /* Text on Charcoal that is not full Snow (8.4:1 on Charcoal). Granite fails on dark (2.3:1), see produto.md section 18. */
+  --color-snow-muted: #b9b1a6;
+
+  --color-surface: var(--color-snow);
+  --color-surface-muted: #ece7df;
+  --color-ink: var(--color-charcoal);
+  --color-ink-muted: var(--color-granite);
+  --color-line: #cfc8bd;
 }
 
 @layer base {
@@ -20,5 +36,21 @@
   :focus-visible {
     outline: 3px solid var(--color-ink);
     outline-offset: 2px;
+  }
+
+  /* On a dark surface (the map) the focus ring is Snow. */
+  .on-dark :focus-visible {
+    outline-color: var(--color-snow);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
