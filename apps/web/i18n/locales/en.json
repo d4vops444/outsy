@@ -1,0 +1,29 @@
+{
+  "app": {
+    "name": "Outsy",
+    "description": "Tell us when you're free, how far you'll go and what you'll spend. Get real plans for the weekend.",
+    "tagline": "When you're free, how far you'll go, what you'll spend."
+  },
+  "nav": {
+    "language": "Language"
+  },
+  "places": {
+    "title": "Places",
+    "empty": "Nothing here yet. Either it's quiet, or we haven't reached this area."
+  },
+  "map": {
+    "label": "Map of places near Braga",
+    "placeholder": "The map is not loaded yet."
+  },
+  "errors": {
+    "invalid_body": "We couldn't read that request. Please try again.",
+    "body_too_large": "That request is too large.",
+    "unsupported_media_type": "That request format isn't supported.",
+    "invalid_coordinates": "That location isn't valid.",
+    "invalid_radius": "That distance is outside the allowed range.",
+    "invalid_limit": "That number of results isn't valid.",
+    "internal": "Something went wrong on our side. Please try again shortly.",
+    "generic": "Something went wrong. Please try again.",
+    "network": "We couldn't reach the server. Check your connection and try again."
+  }
+}

@@ -79,6 +79,73 @@ jobs:
       - name: govulncheck (integration tests)
         run: go tool govulncheck -tags integration -test ./...
 
+  # The two web jobs use the same Node image. Not updated by Dependabot: bump by hand, tag AND
+  # digest together. The tag must equal apps/web/.nvmrc and "engines.node" in package.json
+  # ("npm ci" fails on any other Node: engine-strict=true in .npmrc, so a mismatch shows up here).
+  # How to get the digest: docker buildx imagetools inspect node:<tag>   (the top "Digest:" line).
+  # It is the digest of the multi-arch index, which is what a "container:" pin needs.
+  # Runs as root, like the "go" job: the runner mounts the workspace owned by another uid, and the
+  # e2e job needs apt (root). The runner is a throwaway VM and the job has no secrets.
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: node:26.13.1-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Exact versions from package-lock.json. Install scripts are off (.npmrc ignore-scripts=true).
+      - name: npm ci
+        run: npm ci
+      # prepare + lint + typecheck + unit tests + build + bundle budget + locale check (see package.json).
+      - name: npm run ci
+        run: npm run ci
+      # --audit-level=high: fail only on high/critical advisories. The known moderate ones are in
+      # build tooling (they never ship to the browser or the server). The "tar" override in
+      # package.json exists to keep this check green. Revisit if a moderate one reaches runtime code.
+      - name: npm audit
+        if: ${{ !cancelled() }}
+        run: npm audit --audit-level=high
+      # Checks that every package in the lockfile has a valid registry signature (and provenance
+      # where published): catches a tampered tarball or a package swapped on the registry.
+      - name: npm audit signatures
+        if: ${{ !cancelled() }}
+        run: npm audit signatures
+
+  web-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Same image as the "web" job. The official Playwright image (mcr.microsoft.com/playwright)
+    # is NOT used: v1.66.0-noble ships Node 26.15.0, and engine-strict wants exactly 26.13.1.
+    # So Playwright is installed from package-lock.json (1.66.0) with "playwright install --with-deps".
+    # --init: a tiny init process reaps Chromium's zombie children.
+    # --shm-size=1gb: Docker's default /dev/shm is 64 MB, and Chromium crashes when it runs out.
+    # (Playwright's docs suggest --ipc=host, which shares the host's IPC namespace; this is narrower.)
+    container:
+      image: node:26.13.1-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
+      options: --init --shm-size=1gb
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: npm ci
+        run: npm ci
+      # Browser download is explicit because install scripts are off. Only Chromium (the only
+      # project in playwright.config.ts); --with-deps also apt-installs its system libraries.
+      - name: Install Chromium
+        run: npm exec --no -- playwright install --with-deps chromium
+      # The e2e tests check the real CSP and headers, which only exist in the production build.
+      - name: Build
+        run: npm run prepare:nuxt && npm run build
+      - name: Playwright tests
+        run: npm run test:e2e
+
   gitleaks:
     runs-on: ubuntu-latest
     timeout-minutes: 10

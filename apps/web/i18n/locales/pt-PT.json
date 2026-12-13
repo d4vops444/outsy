@@ -1,0 +1,29 @@
+{
+  "app": {
+    "name": "Outsy",
+    "description": "Diz-nos quando estás livre, até onde vais e quanto queres gastar. Recebe planos concretos para o fim de semana.",
+    "tagline": "Quando estás livre, até onde vais, quanto queres gastar."
+  },
+  "nav": {
+    "language": "Língua"
+  },
+  "places": {
+    "title": "Sítios",
+    "empty": "Ainda nada por aqui. Ou é sossego, ou ainda não chegámos a esta zona."
+  },
+  "map": {
+    "label": "Mapa de sítios perto de Braga",
+    "placeholder": "O mapa ainda não está carregado."
+  },
+  "errors": {
+    "invalid_body": "Não conseguimos ler o pedido. Tenta outra vez.",
+    "body_too_large": "O pedido é demasiado grande.",
+    "unsupported_media_type": "Não suportamos o formato desse pedido.",
+    "invalid_coordinates": "Essa localização não é válida.",
+    "invalid_radius": "Essa distância está fora dos limites permitidos.",
+    "invalid_limit": "Esse número de resultados não é válido.",
+    "internal": "Algo correu mal do nosso lado. Tenta daqui a pouco.",
+    "generic": "Algo correu mal. Tenta outra vez.",
+    "network": "Não conseguimos falar com o servidor. Verifica a ligação e tenta outra vez."
+  }
+}

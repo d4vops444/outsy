@@ -28,6 +28,24 @@ updates:
     cooldown:
       default-days: 7
 
+  # npm packages in apps/web/package-lock.json (exact versions). Same reasoning as gomod:
+  # "allow: all" so security PRs cover indirect dependencies, one weekly PR for version updates.
+  # The Node image in ci.yml is NOT covered (updated by hand, with .nvmrc and engines).
+  - package-ecosystem: npm
+    directory: /apps/web
+    allow:
+      - dependency-type: all
+    groups:
+      web-all:
+        patterns:
+          - "*"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
+    cooldown:
+      default-days: 7
+
   # Actions pinned by commit SHA in .github/workflows (images in "container:" and "run:" are updated by hand).
   - package-ecosystem: github-actions
     directory: /

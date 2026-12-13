@@ -218,7 +218,7 @@ apps/web/
 |---|---|---|
 | Renderização | **SSR para a casca** (título, painel, texto) e **o mapa só no cliente, com carregamento lazy** | O LCP é um elemento de texto (o canvas não conta para o LCP), por isso o texto tem de vir no HTML; o MapLibre (cerca de 220 KB comprimido, **a medir**) fica num chunk à parte |
 | Alvo de produção | Para já o preset Node do Nitro (o e2e corre contra o build real com os headers). Servidor estático vs Node decide-se na issue do Compose/Caddy | Os headers e a CSP testam-se já; a escolha de produção não bloqueia o #7 |
-| i18n | `@nuxtjs/i18n`, `en` por defeito + `pt-PT`, estratégia `prefix_except_default` (`/` e `/pt`), deteção pelo browser | Uma linha agora, e URLs prontos para as páginas públicas com SEO (`produto.md` §14). Mudar de estratégia depois partia URLs |
+| i18n | `@nuxtjs/i18n`, `en` + `pt-PT`, estratégia **`prefix`** (`/en` e `/pt`), **sem cookie**; `/` redireciona pelo `Accept-Language` (`pt-*` para `/pt`, o resto para `/en`) | Uma linha agora, e URLs prontos para as páginas públicas com SEO (`produto.md` §14). **Mudou em 12 dez 2026 (revisão do PR 1):** com `prefix_except_default` o link EN ia para `/` e era reenviado para `/pt`, o que obrigava a uma cookie de língua gravada a todos na primeira visita (armazenamento novo no cliente, contra o espírito do D6). Sem cookie, o link EN fica em `/en` |
 | Erros da API | Traduzidos pelo `code` (ADR 0005): `errors.invalid_body`, …, `errors.internal`, mais um genérico para códigos desconhecidos e para a rede em baixo | O `message` da API é para depurar e nunca se mostra |
 | Cliente da API | `openapi-typescript` (gera os tipos; dev dependency) + `openapi-fetch` (runtime pequeno, **tamanho a medir**) | Cumpre "o cliente é gerado do contrato". O TypeScript falha a compilar se o contrato mudar |
 | CSS | Tailwind v4 com o plugin do Vite; no PR 1 só tokens neutros em `@theme`, a paleta do §9 entra no PR 4 (P7) | Stack fixa |
@@ -535,7 +535,7 @@ docker run --rm -it --init @W -v "${PWD}\data\tiles:/src/public/tiles:ro" --netw
 4. **D4.** O web **arredonda a 3 casas decimais** qualquer ponto que envia à API (responde à P1 do plano 25).
 5. **D5.** **Sem geolocalização no #7**: o mapa abre na Sé de Braga e pesquisa ao centro do mapa. Fica `Permissions-Policy: geolocation=()` até à issue que a trouxer.
 6. **D6.** A localização nunca vai para o URL (`hash: false`), para o storage, para a consola nem para terceiros (tabela 4.2).
-7. **D7.** i18n com `@nuxtjs/i18n`: `en` por defeito + `pt-PT`, `prefix_except_default` e erros traduzidos pelo `code`, com um teste de paridade contra o contrato.
+7. **D7.** i18n com `@nuxtjs/i18n`: `en` + `pt-PT`, estratégia `prefix` (`/en` e `/pt`, sem cookie, ver 5.1) e erros traduzidos pelo `code`, com um teste de paridade contra o contrato.
 8. **D8.** Cliente gerado do contrato (`openapi-typescript` + `openapi-fetch`), com os tipos no git e um teste de diff.
 9. **D9.** CSP restrita no build (com o `nuxt-security`, só os headers e a CSP), o build CSP do MapLibre e o e2e a falhar com qualquer violação.
 10. **D10.** Dependências: versões exatas, lockfile, `npm ci`, `ignore-scripts`, `engine-strict`, Dependabot npm com cooldown e `npm audit` no CI. Sem Actions novas e containers fixados por digest.
