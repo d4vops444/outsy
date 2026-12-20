@@ -64,17 +64,18 @@ func TestMigrateUpStatusDown(t *testing.T) {
 		}
 	}
 
-	wantLines("up", do("up"), "applied 00001_enable_postgis.sql", "applied 00002_create_places.sql")
+	wantLines("up", do("up"), "applied 00001_enable_postgis.sql", "applied 00002_create_places.sql", "applied 00003_places_provenance.sql")
 	wantLines("up again", do("up"), "nothing to do")
-	wantLines("status", do("status"), "applied", "applied")
+	wantLines("status", do("status"), "applied", "applied", "applied")
 
-	wantLines("down", do("down"), "rolled back 00002_create_places.sql")
+	wantLines("down", do("down"), "rolled back 00003_places_provenance.sql")
 	status := strings.Split(strings.TrimSpace(do("status")), "\n")
-	if len(status) != 2 || !strings.HasPrefix(status[0], "applied") || !strings.HasPrefix(status[1], "pending") {
-		t.Errorf("status after one down = %q, want the first applied and the second pending", status)
+	if len(status) != 3 || !strings.HasPrefix(status[0], "applied") || !strings.HasPrefix(status[1], "applied") || !strings.HasPrefix(status[2], "pending") {
+		t.Errorf("status after one down = %q, want two applied and the third pending", status)
 	}
 
 	// Roll back the rest, then one more: goose answers ErrNoNextVersion, run prints it as a normal end.
-	wantLines("down 2", do("down"), "rolled back 00001_enable_postgis.sql")
-	wantLines("down 3", do("down"), "nothing to roll back")
+	wantLines("down 2", do("down"), "rolled back 00002_create_places.sql")
+	wantLines("down 3", do("down"), "rolled back 00001_enable_postgis.sql")
+	wantLines("down 4", do("down"), "nothing to roll back")
 }

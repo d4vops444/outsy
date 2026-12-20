@@ -111,3 +111,88 @@ func TestMigrationsRoundTrip(t *testing.T) {
 		t.Errorf("index = %q, want a GiST index on the geography expression", idx)
 	}
 }
+
+// The seven columns of migration 00003 are there, all nullable, with their constraints.
+func TestProvenanceColumnsAndConstraints(t *testing.T) {
+	ctx := context.Background()
+	if _, err := Provider(t, shared.URL).Up(ctx); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	pool := newPool(t)
+
+	rows, err := pool.Query(ctx, `SELECT column_name, is_nullable FROM information_schema.columns
+		WHERE table_name = 'places' AND column_name = ANY($1) ORDER BY column_name`,
+		[]string{"source_key", "source_record_id", "sources", "category_slug", "external_updated_at", "ingested_at", "source_label"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cols := map[string]string{}
+	for rows.Next() {
+		var name, nullable string
+		if err := rows.Scan(&name, &nullable); err != nil {
+			t.Fatal(err)
+		}
+		cols[name] = nullable
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(cols) != 7 {
+		t.Errorf("new columns found = %v, want 7", cols)
+	}
+	for name, nullable := range cols {
+		if nullable != "YES" {
+			t.Errorf("column %s is_nullable = %s, want YES", name, nullable)
+		}
+	}
+
+	for _, c := range []struct{ name, typ string }{
+		{"places_no_private_lodging", "c"}, {"places_source_complete", "c"}, {"places_source_unique", "u"},
+		{"places_category_slug_check", "c"}, {"places_sources_check", "c"},
+	} {
+		var typ string
+		err := pool.QueryRow(ctx, "SELECT contype::text FROM pg_constraint WHERE conrelid = 'places'::regclass AND conname = $1", c.name).Scan(&typ)
+		if err != nil || typ != c.typ {
+			t.Errorf("constraint %s: type %q, error %v, want type %q", c.name, typ, err, c.typ)
+		}
+	}
+}
+
+// A row written before 00003 (the old [dev] seed) survives Up, Down and Up again: the new
+// columns are nullable with no default, and Down only drops what 00003 added.
+func TestMigration00003KeepsExistingRows(t *testing.T) {
+	ctx := context.Background()
+	p := Provider(t, shared.URL)
+	pool := newPool(t)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, "DELETE FROM places WHERE name = 'kept'")
+		if _, err := p.Up(ctx); err != nil {
+			t.Errorf("cleanup Up: %v", err)
+		}
+	})
+
+	if _, err := p.DownTo(ctx, 2); err != nil {
+		t.Fatalf("DownTo(2): %v", err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO places (name, geom) VALUES ('kept', ST_Point(-8.4, 41.5, 4326))"); err != nil {
+		t.Fatalf("insert at version 2: %v", err)
+	}
+
+	for step := 1; step <= 2; step++ {
+		if _, err := p.Up(ctx); err != nil {
+			t.Fatalf("Up (round %d) with a row in the table: %v", step, err)
+		}
+		var n int
+		err := pool.QueryRow(ctx, `SELECT count(*) FROM places WHERE name = 'kept' AND source_key IS NULL AND source_record_id IS NULL
+			AND sources IS NULL AND category_slug IS NULL AND external_updated_at IS NULL AND ingested_at IS NULL AND source_label IS NULL`).Scan(&n)
+		if err != nil || n != 1 {
+			t.Fatalf("after Up (round %d): kept rows with the new columns NULL = %d, %v, want 1", step, n, err)
+		}
+		if _, err := p.DownTo(ctx, 2); err != nil {
+			t.Fatalf("DownTo(2) (round %d): %v", step, err)
+		}
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM places WHERE name = 'kept'").Scan(&n); err != nil || n != 1 {
+			t.Fatalf("after Down (round %d): kept rows = %d, %v, want 1", step, n, err)
+		}
+	}
+}

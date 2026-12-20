@@ -318,3 +318,91 @@ func TestPlacesNearOverTheSeed(t *testing.T) {
 		})
 	}
 }
+
+// The categories are synthetic (hand-written for the named places, k % 6 for the grid).
+func TestSeedCategories(t *testing.T) {
+	emptyPlaces(t)
+	if err := runSQL(t, seedSQL(t)); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	t.Run("count by category", func(t *testing.T) {
+		want := map[string]int{"eat": 435, "cafe": 435, "nature": 435, "culture": 434, "stay": 434, "do": 434}
+		for slug, n := range want {
+			if got := count(t, "name LIKE '[dev] %' AND category_slug = '"+slug+"'"); got != n {
+				t.Errorf("[dev] rows with category %s = %d, want %d", slug, got, n)
+			}
+		}
+		if got := count(t, "category_slug IS NULL"); got != 0 {
+			t.Errorf("rows without a category = %d, want 0", got)
+		}
+	})
+
+	t.Run("the named places", func(t *testing.T) {
+		want := map[string]string{
+			"[dev] Braga 1 km N": "eat", "[dev] Braga 4.5 km E": "cafe", "[dev] Braga 6 km N": "nature",
+			"[dev] Guimaraes": "culture", "[dev] Porto": "stay", "[dev] Lisboa": "do",
+		}
+		for name, slug := range want {
+			if got := count(t, "name = '"+name+"' AND category_slug = '"+slug+"'"); got != 1 {
+				t.Errorf("%s with category %s: %d rows, want 1", name, slug, got)
+			}
+		}
+	})
+
+	t.Run("the grid cycles with k % 6", func(t *testing.T) {
+		// k = 6 -> eat, k = 7 -> cafe, k = 2600 -> 2600 % 6 = 2 -> nature.
+		for name, slug := range map[string]string{"[dev] grid 0006": "eat", "[dev] grid 0007": "cafe", "[dev] grid 2600": "nature"} {
+			if got := count(t, "name = '"+name+"' AND category_slug = '"+slug+"'"); got != 1 {
+				t.Errorf("%s with category %s: %d rows, want 1", name, slug, got)
+			}
+		}
+	})
+
+	t.Run("the [dev] rows come from no source", func(t *testing.T) {
+		if got := count(t, `source_key IS NOT NULL OR source_record_id IS NOT NULL OR sources IS NOT NULL
+			OR source_label IS NOT NULL OR external_updated_at IS NOT NULL OR ingested_at IS NOT NULL`); got != 0 {
+			t.Errorf("rows with a provenance column set = %d, want 0", got)
+		}
+	})
+}
+
+// A row with a source is never a [dev] row, even when its name starts with "[dev] ": the
+// guard refuses and nothing changes (the seed would otherwise delete it).
+func TestSeedRefusesARowWithASource(t *testing.T) {
+	tests := []struct {
+		name, rowName string
+	}{
+		{"name starts with [dev]", "[dev] with a source"},
+		{"name does not start with [dev]", "with a source"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			emptyPlaces(t)
+			script := seedSQL(t)
+			if err := runSQL(t, script); err != nil {
+				t.Fatalf("first seed: %v", err)
+			}
+			if _, err := pool.Exec(context.Background(),
+				`INSERT INTO places (name, geom, source_key, source_record_id, sources, source_label)
+				 VALUES ($1, ST_Point(-8.4, 41.5, 4326), 'src_a', 'r1', '[{"dataset":"dataset_a","id":"r1","license":"c"}]', 'hotel')`,
+				tt.rowName); err != nil {
+				t.Fatalf("insert row with a source: %v", err)
+			}
+			before := ids(t, "true")
+
+			err := runSQL(t, script)
+
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != "P0001" || !strings.Contains(pgErr.Message, "refusing") {
+				t.Fatalf("seed error = %v, want the guard (SQLSTATE P0001, message with \"refusing\")", err)
+			}
+			if after := ids(t, "true"); !slices.Equal(after, before) {
+				t.Errorf("rows changed: %d before, %d after (ids differ)", len(before), len(after))
+			}
+			if got := count(t, "source_key = 'src_a'"); got != 1 {
+				t.Errorf("rows with a source = %d, want 1", got)
+			}
+		})
+	}
+}
