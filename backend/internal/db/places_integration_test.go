@@ -10,9 +10,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/d4vops444/outsy/backend/internal/dbtest"
@@ -265,5 +267,444 @@ func TestPlacesTableConstraints(t *testing.T) {
 				t.Errorf("insert error = %v, want SQLSTATE %s", err, tt.wantCode)
 			}
 		})
+	}
+}
+
+// A row from a source, as the importer writes it. The fixtures are invented (src_a,
+// dataset_a): no real provider name appears in the repository.
+const (
+	fullSourceCols = "source_key, source_record_id, sources, source_label"
+	goodSources    = `'[{"dataset":"dataset_a","id":"r1","license":"CC-BY-4.0"}]'::jsonb`
+)
+
+// sourcesEntries is a jsonb with n valid entries.
+func sourcesEntries(n int) string {
+	return fmt.Sprintf(`(SELECT jsonb_agg(jsonb_build_object('dataset', 'a', 'id', 'r' || g, 'license', 'c')) FROM generate_series(1, %d) AS g)`, n)
+}
+
+// sourcesValue is a one-entry jsonb where key has the SQL text expression value and the other two are valid.
+func sourcesValue(key, value string) string {
+	return fmt.Sprintf(`jsonb_build_array(jsonb_build_object('dataset', 'a', 'id', 'b', 'license', 'c') || jsonb_build_object('%s', %s))`, key, value)
+}
+
+func fullSourceVals(key, recordID, sources, label string) string {
+	return key + ", " + recordID + ", " + sources + ", " + label
+}
+
+// The new columns and their CHECKs. Each case has its own transaction. The "constraint"
+// column names the CHECK that must fire: Postgres tests the CHECKs in name order, so a
+// case that breaks one rule must not break another one that sorts earlier.
+func TestPlacesProvenanceConstraints(t *testing.T) {
+	good := fullSourceVals("'src_a'", "'r1'", goodSources, "'hotel'")
+	tests := []struct {
+		name       string
+		cols, vals string // extra columns of the INSERT; empty means only name and geom
+		wantCode   string // SQLSTATE; empty means the insert must work
+		constraint string
+	}{
+		{"only name and geom, like the [dev] rows", "", "", "", ""},
+		{"category NULL", "category_slug", "NULL", "", ""},
+		{"category eat", "category_slug", "'eat'", "", ""},
+		{"category cafe", "category_slug", "'cafe'", "", ""},
+		{"category nature", "category_slug", "'nature'", "", ""},
+		{"category culture", "category_slug", "'culture'", "", ""},
+		{"category stay", "category_slug", "'stay'", "", ""},
+		{"category do", "category_slug", "'do'", "", ""},
+		{"category other is not stored", "category_slug", "'other'", "23514", "places_category_slug_check"},
+		{"category in capitals", "category_slug", "'EAT'", "23514", "places_category_slug_check"},
+		{"empty category", "category_slug", "''", "23514", "places_category_slug_check"},
+
+		{"complete row from a source", fullSourceCols, good, "", ""},
+		{"complete row with external_updated_at and ingested_at",
+			fullSourceCols + ", external_updated_at, ingested_at", good + ", now(), now()", "", ""},
+		{"source_key without source_record_id", "source_key, sources, source_label",
+			"'src_a', " + goodSources + ", 'hotel'", "23514", "places_source_complete"},
+		{"source_key without sources", "source_key, source_record_id, source_label",
+			"'src_a', 'r1', 'hotel'", "23514", "places_source_complete"},
+		{"source_key with an empty sources array", fullSourceCols,
+			fullSourceVals("'src_a'", "'r1'", "'[]'::jsonb", "'hotel'"), "23514", "places_source_complete"},
+		{"source_key without source_label", "source_key, source_record_id, sources",
+			"'src_a', 'r1', " + goodSources, "23514", "places_source_complete"},
+		{"empty source_key", fullSourceCols, fullSourceVals("''", "'r1'", goodSources, "'hotel'"), "23514", "places_source_key_check"},
+		{"empty source_record_id", fullSourceCols, fullSourceVals("'src_a'", "''", goodSources, "'hotel'"), "23514", "places_source_record_id_check"},
+
+		// ADR 0008: the three labels of private lodging are refused, with or without a source.
+		{"guest_house", fullSourceCols, fullSourceVals("'src_a'", "'r1'", goodSources, "'guest_house'"), "23514", "places_no_private_lodging"},
+		{"holiday_rental_home", fullSourceCols, fullSourceVals("'src_a'", "'r1'", goodSources, "'holiday_rental_home'"), "23514", "places_no_private_lodging"},
+		{"private_lodging", fullSourceCols, fullSourceVals("'src_a'", "'r1'", goodSources, "'private_lodging'"), "23514", "places_no_private_lodging"},
+		{"guest_house without source_key", "source_label", "'guest_house'", "23514", "places_no_private_lodging"},
+		{"holiday_rental_home without source_key", "source_label", "'holiday_rental_home'", "23514", "places_no_private_lodging"},
+		{"private_lodging without source_key", "source_label", "'private_lodging'", "23514", "places_no_private_lodging"},
+		{"lodging is not guest_house (exact match)", "source_label", "'lodging'", "", ""},
+		{"guest_houses is not guest_house (exact match)", "source_label", "'guest_houses'", "", ""},
+		{"label in capitals", "source_label", "'Hotel'", "23514", "places_source_label_check"},
+		{"label with a pipe", "source_label", "'a|b'", "23514", "places_source_label_check"},
+		{"empty label", "source_label", "''", "23514", "places_source_label_check"},
+
+		// D4: sources holds attribution only, never the raw record.
+		// Every element must have all three keys, as text, and no other key.
+		{"sources with three text keys", "sources", `'[{"dataset":"a","id":"b","license":"c"}]'::jsonb`, "", ""},
+		{"sources with two full entries", "sources", `'[{"dataset":"a","id":"b","license":"c"},{"dataset":"d","id":"e","license":"f"}]'::jsonb`, "", ""},
+		{"sources with an empty object", "sources", `'[{}]'::jsonb`, "23514", "places_sources_check"},
+		{"sources with only dataset", "sources", `'[{"dataset":"a"}]'::jsonb`, "23514", "places_sources_check"},
+		{"sources without id", "sources", `'[{"dataset":"a","license":"c"}]'::jsonb`, "23514", "places_sources_check"},
+		{"sources without license", "sources", `'[{"dataset":"a","id":"b"}]'::jsonb`, "23514", "places_sources_check"},
+		{"sources without dataset", "sources", `'[{"id":"b","license":"c"}]'::jsonb`, "23514", "places_sources_check"},
+		{"sources with an extra key", "sources", `'[{"dataset":"a","id":"b","license":"c","phone":"x"}]'::jsonb`, "23514", "places_sources_check"},
+		{"sources with a null value", "sources", `'[{"dataset":"a","id":"b","license":null}]'::jsonb`, "23514", "places_sources_check"},
+		{"sources with a number id", "sources", `'[{"dataset":"a","id":1,"license":"c"}]'::jsonb`, "23514", "places_sources_check"},
+		{"sources with a full entry and an incomplete one", "sources", `'[{"dataset":"a","id":"b","license":"c"},{"dataset":"d"}]'::jsonb`, "23514", "places_sources_check"},
+		{"sources with a full entry and a bad one", "sources", `'[{"dataset":"a","id":"b","license":"c"},{"phone":"x"}]'::jsonb`, "23514", "places_sources_check"},
+		{"sources with a full entry and a number", "sources", `'[{"dataset":"a","id":"b","license":"c"},1]'::jsonb`, "23514", "places_sources_check"},
+		{"sources as an object", "sources", `'{}'::jsonb`, "23514", "places_sources_check"},
+		{"sources as a string", "sources", `'"x"'::jsonb`, "23514", "places_sources_check"},
+		{"sources as JSON null", "sources", `'null'::jsonb`, "23514", "places_sources_check"},
+		{"sources with a number in the array", "sources", `'[1]'::jsonb`, "23514", "places_sources_check"},
+		{"sources with a phone key", "sources", `'[{"phone":"x"}]'::jsonb`, "23514", "places_sources_check"},
+		{"sources with a nested value", "sources", `'[{"dataset":{"x":"y"},"id":"b","license":"c"}]'::jsonb`, "23514", "places_sources_check"},
+		{"sources as an array in an array", "sources", `'[[{"dataset":"a","id":"b","license":"c"}]]'::jsonb`, "23514", "places_sources_check"},
+		{"sources with a null element", "sources", `'[null]'::jsonb`, "23514", "places_sources_check"},
+
+		// M1: size of the array and content of the values.
+		{"sources empty array", "sources", `'[]'::jsonb`, "23514", "places_sources_check"},
+		{"sources with 8 entries", "sources", sourcesEntries(8), "", ""},
+		{"sources with 9 entries", "sources", sourcesEntries(9), "23514", "places_sources_check"},
+		{"sources with real-looking ids", "sources",
+			`'[{"dataset":"dataset_a","id":"node/123:v2","license":"CDLA-Permissive-2.0"},{"dataset":"b.c","id":"0a1B2c","license":"GPL-2.0+"},{"dataset":"d","id":"e","license":"Apache-2.0"}]'::jsonb`, "", ""},
+		{"sources with a 128 character id", "sources", sourcesValue("id", "repeat('x', 128)"), "", ""},
+		{"sources with a 129 character id", "sources", sourcesValue("id", "repeat('x', 129)"), "23514", "places_sources_check"},
+		{"sources with a 129 character dataset", "sources", sourcesValue("dataset", "repeat('x', 129)"), "23514", "places_sources_check"},
+		{"sources with a 129 character license", "sources", sourcesValue("license", "repeat('x', 129)"), "23514", "places_sources_check"},
+		{"sources with an empty dataset", "sources", sourcesValue("dataset", "''"), "23514", "places_sources_check"},
+		{"sources with an empty id", "sources", sourcesValue("id", "''"), "23514", "places_sources_check"},
+		{"sources with an empty license", "sources", sourcesValue("license", "''"), "23514", "places_sources_check"},
+		{"sources with all values empty", "sources", `'[{"dataset":"","id":"","license":""}]'::jsonb`, "23514", "places_sources_check"},
+		{"sources with a record in the id", "sources", `'[{"dataset":"a","id":"{\"phone\":\"x\"}","license":"c"}]'::jsonb`, "23514", "places_sources_check"},
+		{"sources with a brace in the id", "sources", sourcesValue("id", "'a{b'"), "23514", "places_sources_check"},
+		{"sources with a quote in the id", "sources", sourcesValue("id", `'a"b'`), "23514", "places_sources_check"},
+		{"sources with a comma in the license", "sources", sourcesValue("license", "'a,b'"), "23514", "places_sources_check"},
+		{"sources with a space in the dataset", "sources", sourcesValue("dataset", "'a b'"), "23514", "places_sources_check"},
+		{"sources with a newline at the end of the id", "sources", `'[{"dataset":"a","id":"b\n","license":"c"}]'::jsonb`, "23514", "places_sources_check"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tx := dbtest.Tx(t, pool)
+			q := "INSERT INTO places (name, geom) VALUES ('x', ST_Point(-8.427, 41.5503, 4326))"
+			if tt.cols != "" {
+				q = "INSERT INTO places (name, geom, " + tt.cols + ") VALUES ('x', ST_Point(-8.427, 41.5503, 4326), " + tt.vals + ")"
+			}
+
+			_, err := tx.Exec(context.Background(), q)
+
+			if tt.wantCode == "" {
+				if err != nil {
+					t.Fatalf("insert error = %v, want none", err)
+				}
+				return
+			}
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != tt.wantCode || pgErr.ConstraintName != tt.constraint {
+				t.Errorf("insert error = %v, want SQLSTATE %s on %s", err, tt.wantCode, tt.constraint)
+			}
+		})
+	}
+}
+
+// (source_key, source_record_id) is a plain UNIQUE: NULLs are distinct, so the [dev]
+// rows and hand-made rows never collide, and only a real repeated key fails.
+func TestPlacesSourceUnique(t *testing.T) {
+	type key struct{ source, record string } // "" means SQL NULL
+	tests := []struct {
+		name     string
+		rows     []key
+		wantCode string // SQLSTATE of the last insert; empty means all must work
+	}{
+		{"two rows without a source", []key{{"", ""}, {"", ""}}, ""},
+		{"two rows with a NULL source_key and the same record", []key{{"", "r1"}, {"", "r1"}}, ""},
+		{"the same source and record twice", []key{{"src_a", "r1"}, {"src_a", "r1"}}, "23505"},
+		{"the same record in two sources", []key{{"src_a", "r1"}, {"src_b", "r1"}}, ""},
+		{"two records in the same source", []key{{"src_a", "r1"}, {"src_a", "r2"}}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tx := dbtest.Tx(t, pool)
+			var err error
+			for _, r := range tt.rows {
+				// A source_key needs the rest of the row (places_source_complete); without it, only the record id.
+				q := "INSERT INTO places (name, geom, source_record_id) VALUES ('x', ST_Point(-8.4, 41.5, 4326), NULLIF($1, ''))"
+				args := []any{r.record}
+				if r.source != "" {
+					q = "INSERT INTO places (name, geom, source_key, source_record_id, sources, source_label) VALUES ('x', ST_Point(-8.4, 41.5, 4326), $1, $2, " + goodSources + ", 'hotel')"
+					args = []any{r.source, r.record}
+				}
+				if _, err = tx.Exec(context.Background(), q, args...); err != nil {
+					break
+				}
+			}
+			if tt.wantCode == "" {
+				if err != nil {
+					t.Fatalf("insert error = %v, want none", err)
+				}
+				return
+			}
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != tt.wantCode || pgErr.ConstraintName != "places_source_unique" {
+				t.Errorf("insert error = %v, want SQLSTATE %s on places_source_unique", err, tt.wantCode)
+			}
+		})
+	}
+}
+
+func upsertParams(key, record, name string) UpsertPlaceParams {
+	return UpsertPlaceParams{
+		Name: name, Lon: centerLon, Lat: centerLat,
+		CategorySlug: "eat", SourceKey: key, SourceRecordID: record, SourceLabel: "restaurant",
+		Sources: []byte(`[{"dataset":"dataset_a","id":"` + record + `","license":"CC-BY-4.0"}]`),
+	}
+}
+
+func TestUpsertPlace(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("insert, then the same key updates the same row", func(t *testing.T) {
+		tx := dbtest.Tx(t, pool)
+		q := New(tx)
+
+		id1, err := q.UpsertPlace(ctx, upsertParams("src_a", "r1", "first"))
+		if err != nil || id1 == 0 {
+			t.Fatalf("first UpsertPlace() = %d, %v, want an id", id1, err)
+		}
+		updated := upsertParams("src_a", "r1", "second")
+		updated.CategorySlug = "cafe"
+		updated.Sources = []byte(`[{"dataset":"dataset_b","id":"r1","license":"ODbL-1.0"}]`)
+		id2, err := q.UpsertPlace(ctx, updated)
+		if err != nil {
+			t.Fatalf("second UpsertPlace() error = %v", err)
+		}
+		if id2 != id1 {
+			t.Errorf("second id = %d, want the same id %d", id2, id1)
+		}
+
+		var (
+			n                    int
+			name, category       string
+			sources              string
+			ingestedAtIsNotNull  bool
+			externalUpdatedIsNil bool
+		)
+		err = tx.QueryRow(ctx, `SELECT count(*), max(name), max(category_slug), max(sources::text),
+			bool_and(ingested_at IS NOT NULL), bool_and(external_updated_at IS NULL) FROM places`).
+			Scan(&n, &name, &category, &sources, &ingestedAtIsNotNull, &externalUpdatedIsNil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n != 1 || name != "second" || category != "cafe" || !strings.Contains(sources, "dataset_b") {
+			t.Errorf("row = (%d rows, %q, %q, %s), want one row with the second values", n, name, category, sources)
+		}
+		if !ingestedAtIsNotNull || !externalUpdatedIsNil {
+			t.Errorf("ingested_at set = %v, external_updated_at NULL = %v, want true and true", ingestedAtIsNotNull, externalUpdatedIsNil)
+		}
+	})
+
+	t.Run("another record or another source is another row", func(t *testing.T) {
+		tx := dbtest.Tx(t, pool)
+		q := New(tx)
+		seen := map[int64]bool{}
+		for _, k := range [][2]string{{"src_a", "r1"}, {"src_a", "r2"}, {"src_b", "r1"}} {
+			id, err := q.UpsertPlace(ctx, upsertParams(k[0], k[1], "p"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			seen[id] = true
+		}
+		if len(seen) != 3 {
+			t.Errorf("distinct ids = %d, want 3", len(seen))
+		}
+	})
+
+	t.Run("external_updated_at is stored when given", func(t *testing.T) {
+		tx := dbtest.Tx(t, pool)
+		p := upsertParams("src_a", "r1", "p")
+		want := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+		p.ExternalUpdatedAt = pgtype.Timestamptz{Time: want, Valid: true}
+		if _, err := New(tx).UpsertPlace(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		var got time.Time
+		if err := tx.QueryRow(ctx, "SELECT external_updated_at FROM places").Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if !got.Equal(want) {
+			t.Errorf("external_updated_at = %v, want %v", got, want)
+		}
+	})
+
+	// ST_Point takes (lon, lat). With the right order the place is at the Se of Braga;
+	// with the two swapped it would be on another continent.
+	t.Run("longitude and latitude are written in the right order", func(t *testing.T) {
+		tx := dbtest.Tx(t, pool)
+		q := New(tx)
+		if _, err := q.UpsertPlace(ctx, upsertParams("src_a", "right", "right")); err != nil {
+			t.Fatal(err)
+		}
+		swapped := upsertParams("src_a", "swapped", "swapped")
+		swapped.Lon, swapped.Lat = centerLat, centerLon
+		if _, err := q.UpsertPlace(ctx, swapped); err != nil {
+			t.Fatal(err)
+		}
+
+		var x, y float64
+		if err := tx.QueryRow(ctx, "SELECT ST_X(geom), ST_Y(geom) FROM places WHERE name = 'right'").Scan(&x, &y); err != nil {
+			t.Fatal(err)
+		}
+		if x != centerLon || y != centerLat {
+			t.Errorf("ST_X, ST_Y = %v, %v, want %v, %v", x, y, centerLon, centerLat)
+		}
+		got, err := q.PlacesNear(ctx, centerLon, centerLat, 5000, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"right"}; !slices.Equal(names(got), want) {
+			t.Fatalf("PlacesNear() = %v, want %v", names(got), want)
+		}
+		if got[0].DistanceM >= 1 {
+			t.Errorf("distance_m = %v, want under 1 m", got[0].DistanceM)
+		}
+	})
+
+	t.Run("private lodging labels are refused and nothing is stored", func(t *testing.T) {
+		for _, label := range []string{"guest_house", "holiday_rental_home", "private_lodging"} {
+			t.Run(label, func(t *testing.T) {
+				tx := dbtest.Tx(t, pool)
+				sp, err := tx.Begin(ctx) // a savepoint: the failure must not abort tx
+				if err != nil {
+					t.Fatal(err)
+				}
+				p := upsertParams("src_a", "r1", "home")
+				p.SourceLabel = label
+
+				_, err = New(sp).UpsertPlace(ctx, p)
+
+				var pgErr *pgconn.PgError
+				if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "places_no_private_lodging" {
+					t.Fatalf("UpsertPlace() error = %v, want SQLSTATE 23514 on places_no_private_lodging", err)
+				}
+				if err := sp.Rollback(ctx); err != nil {
+					t.Fatal(err)
+				}
+				var n int
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM places").Scan(&n); err != nil || n != 0 {
+					t.Errorf("rows after the refused upsert = %d, %v, want 0", n, err)
+				}
+			})
+		}
+	})
+}
+
+// The DO UPDATE guard: an older extraction never replaces newer data. A blocked update
+// returns pgx.ErrNoRows (RETURNING has no row) and leaves the row untouched.
+func TestUpsertPlaceKeepsNewerData(t *testing.T) {
+	ctx := context.Background()
+	day := func(d int) pgtype.Timestamptz {
+		return pgtype.Timestamptz{Time: time.Date(2026, 3, d, 12, 0, 0, 0, time.UTC), Valid: true}
+	}
+	var null pgtype.Timestamptz
+	tests := []struct {
+		name         string
+		stored, next pgtype.Timestamptz
+		wantUpdated  bool
+	}{
+		{"older is blocked", day(10), day(9), false},
+		{"equal updates", day(10), day(10), true},
+		{"newer updates", day(10), day(11), true},
+		{"stored NULL, new set: updates", null, day(9), true},
+		{"stored set, new NULL: updates the fields and keeps the date", day(10), null, true},
+		{"both NULL: updates", null, null, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tx := dbtest.Tx(t, pool)
+			q := New(tx)
+			first := upsertParams("src_a", "r1", "old")
+			first.ExternalUpdatedAt = tt.stored
+			id1, err := q.UpsertPlace(ctx, first)
+			if err != nil {
+				t.Fatal(err)
+			}
+			next := upsertParams("src_a", "r1", "new")
+			next.Lon += 0.01
+			next.CategorySlug = "cafe"
+			next.Sources = []byte(`[{"dataset":"dataset_b","id":"r1","license":"ODbL-1.0"}]`)
+			next.ExternalUpdatedAt = tt.next
+
+			id2, err := q.UpsertPlace(ctx, next)
+
+			wantName, wantLon, wantCategory, wantDataset, wantDate := "old", centerLon, "eat", "dataset_a", tt.stored
+			if tt.wantUpdated {
+				if err != nil || id2 != id1 {
+					t.Fatalf("UpsertPlace() = %d, %v, want the same id %d and no error", id2, err, id1)
+				}
+				wantName, wantLon, wantCategory, wantDataset = "new", centerLon+0.01, "cafe", "dataset_b"
+				if tt.next.Valid { // a NULL new date keeps the stored one (COALESCE)
+					wantDate = tt.next
+				}
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				t.Fatalf("UpsertPlace() error = %v, want pgx.ErrNoRows (ignored, the stored row is newer)", err)
+			}
+
+			var (
+				name, category, sources string
+				lon                     float64
+				date                    pgtype.Timestamptz
+				n                       int
+			)
+			err = tx.QueryRow(ctx, `SELECT name, ST_X(geom), category_slug, sources::text, external_updated_at, count(*) OVER ()
+				FROM places`).Scan(&name, &lon, &category, &sources, &date, &n)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n != 1 || name != wantName || lon != wantLon || category != wantCategory || !strings.Contains(sources, wantDataset) {
+				t.Errorf("row = (%d rows, %q, lon %v, %q, %s), want (1, %q, %v, %q, %s)", n, name, lon, category, sources, wantName, wantLon, wantCategory, wantDataset)
+			}
+			if date.Valid != wantDate.Valid || !date.Time.Equal(wantDate.Time) {
+				t.Errorf("external_updated_at = %+v, want %+v", date, wantDate)
+			}
+		})
+	}
+}
+
+// The DO UPDATE branch writes through the same CHECKs: an existing hotel cannot become a
+// guest house, and the failed update leaves it as it was.
+func TestUpsertPlaceUpdateToPrivateLodgingFails(t *testing.T) {
+	ctx := context.Background()
+	tx := dbtest.Tx(t, pool)
+	hotel := upsertParams("src_a", "r1", "hotel place")
+	hotel.SourceLabel = "hotel"
+	if _, err := New(tx).UpsertPlace(ctx, hotel); err != nil {
+		t.Fatal(err)
+	}
+	sp, err := tx.Begin(ctx) // a savepoint: the failure must not abort tx
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := upsertParams("src_a", "r1", "now a home")
+	home.SourceLabel = "guest_house"
+
+	_, err = New(sp).UpsertPlace(ctx, home)
+
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "places_no_private_lodging" {
+		t.Fatalf("UpsertPlace() error = %v, want SQLSTATE 23514 on places_no_private_lodging", err)
+	}
+	if err := sp.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var name, label string
+	var n int
+	if err := tx.QueryRow(ctx, "SELECT name, source_label, count(*) OVER () FROM places").Scan(&name, &label, &n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || name != "hotel place" || label != "hotel" {
+		t.Errorf("row = (%d rows, %q, %q), want (1, hotel place, hotel)", n, name, label)
 	}
 }

@@ -4,8 +4,19 @@
 
 package db
 
+import (
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
 type Place struct {
-	ID   int64
-	Name string
-	Geom interface{}
+	ID                int64
+	Name              string
+	Geom              interface{}
+	SourceKey         pgtype.Text
+	SourceRecordID    pgtype.Text
+	Sources           []byte
+	CategorySlug      pgtype.Text
+	ExternalUpdatedAt pgtype.Timestamptz
+	IngestedAt        pgtype.Timestamptz
+	SourceLabel       pgtype.Text
 }

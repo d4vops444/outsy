@@ -7,7 +7,7 @@ Two binaries today:
 - `cmd/api`: an HTTP API with `GET /healthz` (liveness), `GET /readyz` (readiness: pings the database) and `POST /places/search` (places around a point), structured logs with `log/slog` and graceful shutdown on Ctrl+C or SIGTERM. The contract is [`api/openapi.yaml`](../api/openapi.yaml). `api -healthcheck` is a second mode of the same binary, used as the container healthcheck (see "Container image").
 - `cmd/migrate`: applies the SQL migrations of [`db/migrations/`](../db/migrations/) (`up`, `down`, `status`).
 
-`internal/db` holds the queries (`query.sql`, the generated Go next to it, and `places.go` with `PlacesNear`, the only way to run the radius query). `internal/dbtest` is the test helper that starts PostGIS. `cmd/worker` (River) arrives with a later issue.
+`internal/db` holds the queries (`query.sql`, the generated Go next to it, and `places.go` with `PlacesNear`, the only way to run the radius query). `UpsertPlace` writes one place from a source (keyed by `source_key` + `source_record_id`, `ST_Point(lon, lat)`); the importer that calls it validates the input first (coordinates included), and the CHECKs of migration 00003 are the last line: six categories (no `other`), a complete source, `sources` as an array of 1 to 8 entries where every entry has exactly the keys `dataset`, `id` and `license`, each a text of 1 to 128 characters from `A-Za-z0-9._:/+-` (no space, brace, quote or comma, so a serialised record does not fit), and no `guest_house`, `holiday_rental_home` or `private_lodging` in `source_label` (ADR 0008). **Older data never wins:** an existing row is overwritten only when the new `external_updated_at` is NULL, the stored one is NULL, or new >= stored. When that guard blocks the update, `RETURNING` gives no row and `UpsertPlace` returns `pgx.ErrNoRows`: it means "ignored, the stored row is newer", the row is untouched, and the importer must treat it as a normal outcome (count it), not as a failure. A new NULL date still updates the other fields but keeps the stored date (`COALESCE`), so a date is never erased. A refused write (SQLSTATE 23514) also leaves the existing row as it was. `internal/dbtest` is the test helper that starts PostGIS. `cmd/worker` (River) arrives with a later issue.
 
 ## Configuration
 
@@ -208,12 +208,14 @@ $U = "http://127.0.0.1:8080/places/search"
 
 [`db/seeds/dev_places.sql`](../db/seeds/dev_places.sql) fills `places` with synthetic data, so the radius query, the endpoint and the map have something to show before the OSM import (issue #6) exists. It is for local development only, never for production.
 
-- **2607 rows**, all named `[dev] ...`: 6 named places (`[dev] Braga 1 km N`, `[dev] Braga 4.5 km E`, `[dev] Braga 6 km N`, `[dev] Guimaraes`, `[dev] Porto`, `[dev] Lisboa`, at the same points as the integration tests) and a deterministic 51 x 51 grid (`[dev] grid 0000` to `[dev] grid 2600`, every 0.02 degrees, lon -8.90 to -7.90 and lat 41.00 to 42.00). No `random()`, no data copied from OpenStreetMap.
+- **2607 rows**, all named `[dev] ...`: 6 named places (`[dev] Braga 1 km N`, `[dev] Braga 4.5 km E`, `[dev] Braga 6 km N`, `[dev] Guimaraes`, `[dev] Porto`, `[dev] Lisboa`, at the same points as the integration tests) and a deterministic 51 x 51 grid (`[dev] grid 0000` to `[dev] grid 2600`, every 0.02 degrees, lon -8.90 to -7.90 and lat 41.00 to 42.00). No `random()`, no data copied from OpenStreetMap or from any real dataset.
+- **Synthetic categories:** every row has a `category_slug`, so the map can show the six kinds. The six named places have one each, written by hand (`eat`, `cafe`, `nature`, `culture`, `stay`, `do`, in that order); the grid cycles with `k % 6` (`k` is the number in the name). The result is `eat` 435, `cafe` 435, `nature` 435, `culture` 434, `stay` 434, `do` 434. The other provenance columns (`source_key`, `sources`, `source_label`, ...) stay `NULL`: the `[dev]` rows come from no source.
+- **Needs migration 00003** (the `category_slug` column). On an older schema the seed fails with `column "category_slug" of relation "places" does not exist` and changes nothing (it is one transaction). Order: `migrate up`, then the seed.
 - **Not a migration:** goose and sqlc never read `db/seeds/`, and nothing runs it against a real database by itself (not the API, not `migrate`). The only automatic run is the `seedtest` integration test, which applies it to a throwaway PostGIS container (so CI runs it there too). Against your local database, only you, with the command below.
 - **One transaction:** all of it happens or none of it.
-- **Guard:** if `places` has any row whose name does not start with `[dev] `, the seed stops with `refusing to seed: places has rows that are not [dev] rows` and changes nothing. With `-v ON_ERROR_STOP=1` `psql` also exits with an error.
+- **Guard:** if `places` has any row whose name does not start with `[dev] ` or that has a `source_key` (a row with a source is never a `[dev]` row), the seed stops with `refusing to seed: places has rows that are not [dev] rows` and changes nothing. With `-v ON_ERROR_STOP=1` `psql` also exits with an error.
 - **Idempotent:** it deletes the `[dev] ` rows and inserts them again, so running it twice gives the same 2607 rows (the ids change).
-- **Before the OSM migration:** delete the seed first (command below). The #6 migration adds columns that the `[dev]` rows will not have.
+- **New migrations:** the new columns are nullable, so `migrate up` works with the seed loaded and the `[dev]` rows stay. After it, run the seed again to give them their categories (it deletes and re-inserts them). There is no need to delete the seed first.
 
 With the stack up (`docker compose -f infra/docker-compose.yml up -d --wait`) and the migrations applied:
 
@@ -224,11 +226,14 @@ Get-Content -Raw db/seeds/dev_places.sql | docker compose -f infra/docker-compos
 # count: 2607
 docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy -tAc "SELECT count(*) FROM places WHERE name LIKE '[dev] %'"
 
+# count by category: cafe 435, culture 434, do 434, eat 435, nature 435, stay 434 (no empty category)
+docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy -c "SELECT category_slug, count(*) FROM places WHERE name LIKE '[dev] %' GROUP BY category_slug ORDER BY category_slug"
+
 # delete only the [dev] rows (real rows stay)
 docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy -c "DELETE FROM places WHERE name LIKE '[dev] %'"
 ```
 
-`internal/seedtest` tests the file on a real PostGIS container: the count, idempotence, the guard, the delete command and the radius query over the seed. That is why the integration command mounts `db/seeds/` too (the `-v ...\db\seeds:/src/db/seeds:ro` part above).
+`internal/seedtest` tests the file on a real PostGIS container: the count, the count by category, idempotence, the guard, the delete command and the radius query over the seed. That is why the integration command mounts `db/seeds/` too (the `-v ...\db\seeds:/src/db/seeds:ro` part above).
 
 ## Updating Go
 

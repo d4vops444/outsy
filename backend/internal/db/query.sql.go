@@ -7,6 +7,8 @@ package db
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const placesWithinRadius = `-- name: PlacesWithinRadius :many
@@ -73,4 +75,61 @@ func (q *Queries) PlacesWithinRadius(ctx context.Context, arg PlacesWithinRadius
 		return nil, err
 	}
 	return items, nil
+}
+
+const upsertPlace = `-- name: UpsertPlace :one
+INSERT INTO places (name, geom, category_slug, source_key, source_record_id,
+                    source_label, sources, external_updated_at, ingested_at)
+VALUES ($1::text, ST_Point($2::float8, $3::float8, 4326), $4::text,
+        $5::text, $6::text, $7::text,
+        $8::jsonb, $9::timestamptz, now())
+ON CONFLICT (source_key, source_record_id) DO UPDATE
+SET name                = EXCLUDED.name,
+    geom                = EXCLUDED.geom,
+    category_slug       = EXCLUDED.category_slug,
+    source_label        = EXCLUDED.source_label,
+    sources             = EXCLUDED.sources,
+    external_updated_at = COALESCE(EXCLUDED.external_updated_at, places.external_updated_at),
+    ingested_at         = EXCLUDED.ingested_at
+WHERE places.external_updated_at IS NULL
+   OR EXCLUDED.external_updated_at IS NULL
+   OR EXCLUDED.external_updated_at >= places.external_updated_at
+RETURNING id
+`
+
+type UpsertPlaceParams struct {
+	Name              string
+	Lon               float64
+	Lat               float64
+	CategorySlug      string
+	SourceKey         string
+	SourceRecordID    string
+	SourceLabel       string
+	Sources           []byte
+	ExternalUpdatedAt pgtype.Timestamptz
+}
+
+// One place from a source, keyed by (source_key, source_record_id). ST_Point takes
+// (x, y) = (longitude, latitude). The importer validates the values (coordinates
+// included) before calling this; the table CHECKs are the last line.
+// An existing row is overwritten only when the new external_updated_at is NULL, the stored
+// one is NULL, or new >= stored: an older extraction never replaces newer data. When the
+// guard blocks the update RETURNING gives no row, so :one returns pgx.ErrNoRows, which means
+// "ignored, the stored row is newer" and the row is untouched. A new NULL date still updates
+// the other fields but keeps the stored date (COALESCE), so a date is never erased.
+func (q *Queries) UpsertPlace(ctx context.Context, arg UpsertPlaceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, upsertPlace,
+		arg.Name,
+		arg.Lon,
+		arg.Lat,
+		arg.CategorySlug,
+		arg.SourceKey,
+		arg.SourceRecordID,
+		arg.SourceLabel,
+		arg.Sources,
+		arg.ExternalUpdatedAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
