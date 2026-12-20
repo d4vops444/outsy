@@ -34,6 +34,8 @@ __pycache__/
 infra/tiles/sources.local*
 !infra/tiles/sources.local.example
 infra/tiles/*.local.md
+# Places spike (#55): provider/dataset names, samples and the detailed report stay local.
+infra/places/*.local*
 *.osm.pbf
 *.pmtiles
 
