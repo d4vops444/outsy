@@ -1,6 +1,6 @@
 # backend
 
-Go module `github.com/d4vops444/outsy/backend`. It uses the standard library plus a few modules: [pgx](https://github.com/jackc/pgx) (PostgreSQL driver and pool), [goose](https://github.com/pressly/goose) (migrations) and [sqlc](https://sqlc.dev) (generated query code, run from its own Docker image, not a Go dependency). `testcontainers-go` is used by the integration tests only. The module `golang.org/x/vuln` in `go.mod` belongs to the `govulncheck` tool and is not linked into the binaries.
+Go module `github.com/d4vops444/outsy/backend`. It uses the standard library plus a few modules: [pgx](https://github.com/jackc/pgx) (PostgreSQL driver and pool), [goose](https://github.com/pressly/goose) (migrations), [sqlc](https://sqlc.dev) (generated query code, run from its own Docker image, not a Go dependency) and `golang.org/x/text` (Unicode NFC for place names; the standard library has no normaliser). `testcontainers-go` is used by the integration tests only. The module `golang.org/x/vuln` in `go.mod` belongs to the `govulncheck` tool and is not linked into the binaries.
 
 Two binaries today:
 
@@ -234,6 +234,25 @@ docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy -c "DE
 ```
 
 `internal/seedtest` tests the file on a real PostGIS container: the count, the count by category, idempotence, the guard, the delete command and the radius query over the seed. That is why the integration command mounts `db/seeds/` too (the `-v ...\db\seeds:/src/db/seeds:ro` part above).
+
+## Places taxonomy and validator
+
+`internal/places` is pure Go (no database, no I/O, no logging). It is what the importer (#58) calls before `UpsertPlace`.
+
+- **Six categories:** `eat`, `cafe`, `nature`, `culture`, `stay`, `do` (`places.Categories()`), the same slugs as the CHECK of migration 00003. `other` exists only as "not mapped" and is never importable.
+- **Mapping as data:** [`internal/places/category_map.txt`](internal/places/category_map.txt), one `<label> <category>` per line, embedded in the binary. The path of a record (primary label, then its hierarchy) is walked from the most specific label to the most general; the first label found wins, nothing found is `other`. An explicit `other` entry stops the walk. Labels are `^[a-z0-9_]+$`. The three private-lodging labels (ADR 0008) can never be listed: the parser refuses them.
+- **`places.Validate(candidate, options)`** returns a normalised `Place` (the fields of `db.UpsertPlaceParams`) or a `Reason`, the first rule that failed. A `Reason` is an enum with a stable name (`Reason.String()`, `places.Rejections()`), made for counters; it never holds a value of the record. The rules, in order: labels, private lodging (whole path), category, operating status (only `open`), confidence (missing is rejected; 0.7, or 0.5 for nature, from the #55 spike, in `category.go`), coordinates and bounding box (Braga, lon then lat; `places.DefaultBox()` returns a copy of the default box), name (a raw limit of 800 bytes first; then NFC, trimmed, spaces collapsed, control characters AND format characters (Unicode category Cf, which includes zero-width characters, the joiner and bidi overrides) removed, the Hangul fillers and the blank braille pattern treated as spaces; at least one letter or number must remain, so a name of only marks, punctuation, symbols or invisible characters is `empty_name`; at most 200 characters), `source_key` and `source_record_id` (`^[A-Za-z0-9._:-]{1,128}$`), `sources` (1 to 8 entries of `dataset`, `id`, `license`), external updated time (from 1900-01-01 UTC to 5 minutes ahead of the clock, both inclusive; a date in the future would freeze the row, because an older date never replaces a newer one). A bad website never rejects a record: it is dropped (the last host label must start with a letter, which refuses IP addresses in any notation; this is not an SSRF filter) (`WebsiteDropped`), and the URL is not stored today (decision D6 of plan 56).
+- **Private lodging** is off by default. `Options.AllowPrivateLodging` only lifts this validator's check. The database CHECK looks at the PRIMARY label (`source_label`) only: with the opt-in, a record that has one of the three labels only in its hierarchy passes both Go and the database, and one with it as primary label is still refused by the database. A real opt-in needs a new migration and an update of ADR 0008 with the legal basis. A private-lodging record accepted this way never carries a website (`WebsiteDropped`).
+
+```powershell
+# unit tests (the "Windows with Smart App Control" command above runs them with the rest)
+docker run --rm -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb go test -count=1 -v ./internal/places
+
+# a few seconds of fuzzing on the two normalisers (optional)
+docker run --rm -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-gocache:/root/.cache/go-build -w /src golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb go test -run XXX -fuzz FuzzNormalizeURL -fuzztime 20s ./internal/places
+```
+
+`TestSQLConstraintsMatchGo` (build tag `integration`) reads `db/migrations/00003_places_provenance.sql` and fails if the categories, the private-lodging labels, the label pattern or the `sources` limits in Go differ from the CHECKs. It needs no database but needs the migrations folder, which only the integration command mounts, so the plain unit command does not run it.
 
 ## Updating Go
 

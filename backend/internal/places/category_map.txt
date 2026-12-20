@@ -1,0 +1,104 @@
+# Source taxonomy label -> category. One entry per line: <label> <category>. Plain data, easy to review.
+#
+# A record's path is walked from the most specific label to the most general; the FIRST label found
+# here wins. A label that is not here maps to nothing, and a record with no mapped label is "other",
+# which is not importable. "other" can also be written on purpose: it stops the walk, so a label
+# (candy_store) is not swallowed by its parent (food_and_drink).
+#
+# Categories: eat, cafe, nature, culture, stay, do, other.
+# Never list the three labels of ADR 0008 (private lodging) here: the validator rejects those
+# records before the mapping is read, and the parser and a test refuse them.
+# Judgement calls approved by David (issue #55 spike): bakery -> cafe (a Portuguese "pastelaria");
+# bars, pubs, cocktail bars and lounges -> cafe; winery, brewery, gym and spa -> do; tapas bars and
+# gastropubs stay with the restaurants (eat).
+
+# eat: the whole food-and-drink branch by default ...
+food_and_drink eat
+candy_store other
+delicatessen other
+tapas_bar eat
+gastropub eat
+
+# ... except what is a cafe (coffee, tea, pastry) or a bar
+cafe cafe
+coffee_shop cafe
+tea_room cafe
+bubble_tea_shop cafe
+smoothie_juice_bar cafe
+bakery cafe
+bagel_shop cafe
+dessert_shop cafe
+alcoholic_beverage_venue cafe
+bar cafe
+pub cafe
+cocktail_bar cafe
+wine_bar cafe
+beer_garden cafe
+lounge cafe
+
+# ... and what is something to do
+winery do
+brewery do
+
+# nature
+geographic_entities nature
+built_feature other
+marina do
+park nature
+dog_park nature
+national_park nature
+playground other
+water_park do
+recreational_trail_or_path nature
+hiking_trail nature
+
+# culture
+historic_site culture
+memorial_site culture
+cultural_center culture
+place_of_worship culture
+museum culture
+art_gallery culture
+street_art culture
+performing_arts_venue culture
+theatre_venue culture
+music_venue culture
+auditorium culture
+movie_theater culture
+science_attraction culture
+library culture
+
+# stay: every lodging (hotel, hostel, campground, ...); the three labels of ADR 0008 are not mapped
+lodging stay
+
+# do
+amusement_attraction do
+animal_attraction do
+nightlife_venue do
+festival_venue do
+gaming_venue do
+recreational_equipment_rental do
+tour_operator do
+visitor_center do
+adventure_sport do
+adventure_sports_center do
+atv_recreation_park do
+bowling_alley do
+diving_center do
+golf_course do
+horse_riding do
+horseback_riding_service do
+kiteboarding do
+laser_tag do
+miniature_golf_course do
+paintball do
+race_track do
+shooting_range do
+skate_park do
+skating_rink do
+surfing_school do
+swimming_pool do
+water_sport do
+indoor_playcenter do
+gym do
+spa do
