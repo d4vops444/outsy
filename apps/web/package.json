@@ -25,31 +25,31 @@
     "@fontsource/atkinson-hyperlegible": "5.3.1",
     "@fontsource/newsreader": "5.3.1",
     "@nuxtjs/i18n": "10.8.0",
-    "maplibre-gl": "6.22.0",
+    "maplibre-gl": "6.23.0",
     "nuxt": "4.7.1",
     "nuxt-security": "2.7.0",
     "openapi-fetch": "0.17.0",
     "pmtiles": "4.5.0",
-    "vue": "3.5.47",
-    "vue-router": "5.7.1"
+    "vue": "3.5.48",
+    "vue-router": "5.7.6"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@maplibre/maplibre-gl-style-spec": "27.3.0",
+    "@maplibre/maplibre-gl-style-spec": "27.6.0",
     "@nuxt/eslint-config": "1.17.0",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.6.12",
     "eslint": "10.17.0",
     "eslint-plugin-vuejs-accessibility": "2.6.3",
     "openapi-typescript": "7.13.0",
     "tailwindcss": "4.3.5",
-    "typescript": "5.9.3",
+    "typescript": "7.1.2",
     "vitest": "5.1.2",
-    "vue-tsc": "3.4.1",
+    "vue-tsc": "3.4.3",
     "yaml": "2.9.1"
   },
   "overrides": {
-    "tar": ">=8.1.7 <9"
+    "tar": ">=8.2.2 <9"
   }
 }
