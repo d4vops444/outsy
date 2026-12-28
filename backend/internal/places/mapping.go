@@ -29,8 +29,9 @@ func mustParseMapping(data string) map[string]Category {
 	return m
 }
 
-// parseMapping reads "<label> <category>" lines. "#" starts a comment. It refuses a bad label, an
-// unknown category, a duplicate label and any private-lodging label.
+// parseMapping reads "<label> <category>" lines. "#" starts a comment. The category is one of the
+// six, "other" or "unlisted_stay". It refuses a bad label, an unknown category, a duplicate label
+// and any private-lodging label.
 func parseMapping(data string) (map[string]Category, error) {
 	m := map[string]Category{}
 	for n, line := range strings.Split(data, "\n") {
@@ -48,7 +49,7 @@ func parseMapping(data string) (map[string]Category, error) {
 		switch {
 		case !validLabel(label):
 			return nil, fmt.Errorf("line %d: invalid label", n+1)
-		case !cat.Valid() && cat != Other:
+		case !cat.Valid() && cat != Other && cat != unlistedStay:
 			return nil, fmt.Errorf("line %d: unknown category", n+1)
 		case isPrivateLodging(label):
 			return nil, fmt.Errorf("line %d: private-lodging label in the mapping", n+1)

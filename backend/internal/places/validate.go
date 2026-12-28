@@ -138,6 +138,8 @@ const (
 	ReasonInvalidSourceRecordID
 	ReasonInvalidSources
 	ReasonInvalidUpdatedAt
+	ReasonUnlistedStayLabel // under "lodging" but not an allowlisted stay label (decision T1)
+	ReasonSourceKeyMismatch // source_key differs from sources[0].dataset (decision T5)
 	reasonCount
 )
 
@@ -146,6 +148,7 @@ var reasonNames = [reasonCount]string{
 	"temporarily_closed", "unknown_status", "missing_confidence", "invalid_confidence", "low_confidence",
 	"invalid_coordinates", "outside_bbox", "invalid_name", "empty_name", "name_too_long",
 	"invalid_source_key", "invalid_source_record_id", "invalid_sources", "invalid_updated_at",
+	"unlisted_stay_label", "source_key_mismatch",
 }
 
 // String is the stable snake_case name, for counters and logs ("unknown" outside the range).
@@ -166,8 +169,9 @@ func Rejections() []Reason {
 }
 
 // Validate checks and normalises one record. It returns the Place and ReasonNone, or a zero Place
-// and the FIRST reason that failed, in this order: labels, private lodging, category, status,
-// confidence, coordinates, name, source key, record id, sources, updated time. A bad website never
+// and the FIRST reason that failed, in this order: labels, private lodging, category (unmapped, or
+// a lodging label that is not on the stay allowlist), status, confidence, coordinates, name,
+// source key, record id, sources, source key equal to sources[0].dataset, updated time. A bad website never
 // rejects the record (WebsiteDropped). It never logs and never panics on bad input.
 func Validate(c Candidate, o Options) (Place, Reason) {
 	path, ok := labelPath(c)
@@ -179,7 +183,13 @@ func Validate(c Candidate, o Options) (Place, Reason) {
 		return Place{}, ReasonPrivateLodging
 	}
 	cat := categoryOf(path)
-	if !cat.Valid() {
+	if private { // reachable only with the opt-in: a private home is a stay by definition
+		cat = Stay
+	}
+	switch {
+	case cat == unlistedStay:
+		return Place{}, ReasonUnlistedStayLabel
+	case !cat.Valid():
 		return Place{}, ReasonUnmappedCategory
 	}
 	switch c.OperatingStatus {
@@ -226,6 +236,11 @@ func Validate(c Candidate, o Options) (Place, Reason) {
 	sources, ok := marshalSources(c.Sources)
 	if !ok {
 		return Place{}, ReasonInvalidSources
+	}
+	// T5: one source_key per dataset. The key is what separates two origins in the table, so the
+	// first source entry must name the same dataset (the other entries are further attributions).
+	if c.Sources[0].Dataset != c.SourceKey {
+		return Place{}, ReasonSourceKeyMismatch
 	}
 	updated, ok := normalizeUpdated(c.ExternalUpdatedAt, o.Now)
 	if !ok {

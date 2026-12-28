@@ -5,7 +5,7 @@
 # which is not importable. "other" can also be written on purpose: it stops the walk, so a label
 # (candy_store) is not swallowed by its parent (food_and_drink).
 #
-# Categories: eat, cafe, nature, culture, stay, do, other.
+# Categories: eat, cafe, nature, culture, stay, do, other (and unlisted_stay, used only for "lodging").
 # Never list the three labels of ADR 0008 (private lodging) here: the validator rejects those
 # records before the mapping is read, and the parser and a test refuse them.
 # Judgement calls approved by David (issue #55 spike): bakery -> cafe (a Portuguese "pastelaria");
@@ -68,8 +68,17 @@ movie_theater culture
 science_attraction culture
 library culture
 
-# stay: every lodging (hotel, hostel, campground, ...); the three labels of ADR 0008 are not mapped
-lodging stay
+# stay: an ALLOWLIST of business lodging (decision T1 of review 0057, ADR 0008). Everything else under
+# "lodging" maps to the special value unlisted_stay: the record is rejected and counted by label
+# (ReasonUnlistedStayLabel), never imported by default, so David can decide per label from the counts.
+# Left out on purpose, because the owner may be a private person (plan 56, question 12): bed_and_breakfast,
+# cottage, cabin, lodge, inn, apartment and rental-like labels. The three labels of ADR 0008 are never listed.
+lodging unlisted_stay
+hotel stay
+hostel stay
+motel stay
+resort stay
+campground stay
 
 # do
 amusement_attraction do

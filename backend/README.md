@@ -2,12 +2,13 @@
 
 Go module `github.com/d4vops444/outsy/backend`. It uses the standard library plus a few modules: [pgx](https://github.com/jackc/pgx) (PostgreSQL driver and pool), [goose](https://github.com/pressly/goose) (migrations), [sqlc](https://sqlc.dev) (generated query code, run from its own Docker image, not a Go dependency) and `golang.org/x/text` (Unicode NFC for place names; the standard library has no normaliser). `testcontainers-go` is used by the integration tests only. The module `golang.org/x/vuln` in `go.mod` belongs to the `govulncheck` tool and is not linked into the binaries.
 
-Two binaries today:
+Three binaries today:
 
 - `cmd/api`: an HTTP API with `GET /healthz` (liveness), `GET /readyz` (readiness: pings the database) and `POST /places/search` (places around a point), structured logs with `log/slog` and graceful shutdown on Ctrl+C or SIGTERM. The contract is [`api/openapi.yaml`](../api/openapi.yaml). `api -healthcheck` is a second mode of the same binary, used as the container healthcheck (see "Container image").
 - `cmd/migrate`: applies the SQL migrations of [`db/migrations/`](../db/migrations/) (`up`, `down`, `status`).
+- `cmd/places-import`: loads a file of place records (NDJSON) into `places`, idempotently: see "Importing places".
 
-`internal/db` holds the queries (`query.sql`, the generated Go next to it, and `places.go` with `PlacesNear`, the only way to run the radius query). `UpsertPlace` writes one place from a source (keyed by `source_key` + `source_record_id`, `ST_Point(lon, lat)`); the importer that calls it validates the input first (coordinates included), and the CHECKs of migration 00003 are the last line: six categories (no `other`), a complete source, `sources` as an array of 1 to 8 entries where every entry has exactly the keys `dataset`, `id` and `license`, each a text of 1 to 128 characters from `A-Za-z0-9._:/+-` (no space, brace, quote or comma, so a serialised record does not fit), and no `guest_house`, `holiday_rental_home` or `private_lodging` in `source_label` (ADR 0008). **Older data never wins:** an existing row is overwritten only when the new `external_updated_at` is NULL, the stored one is NULL, or new >= stored. When that guard blocks the update, `RETURNING` gives no row and `UpsertPlace` returns `pgx.ErrNoRows`: it means "ignored, the stored row is newer", the row is untouched, and the importer must treat it as a normal outcome (count it), not as a failure. A new NULL date still updates the other fields but keeps the stored date (`COALESCE`), so a date is never erased. A refused write (SQLSTATE 23514) also leaves the existing row as it was. `internal/dbtest` is the test helper that starts PostGIS. `cmd/worker` (River) arrives with a later issue.
+`internal/db` holds the queries (`query.sql`, the generated Go next to it, and `places.go` with `PlacesNear`, the only way to run the radius query). `UpsertPlace` writes one place from a source (keyed by `source_key` + `source_record_id`, `ST_Point(lon, lat)`); the importer that calls it validates the input first (coordinates included), and the CHECKs of migration 00003 are the last line: six categories (no `other`), a complete source, `sources` as an array of 1 to 8 entries where every entry has exactly the keys `dataset`, `id` and `license`, each a text of 1 to 128 characters from `A-Za-z0-9._:/+-` (no space, brace, quote or comma, so a serialised record does not fit), and no `guest_house`, `holiday_rental_home` or `private_lodging` in `source_label` (ADR 0008). **Older data never wins:** an existing row is overwritten only when the new `external_updated_at` is NULL, the stored one is NULL, or new >= stored. When that guard blocks the update, `RETURNING` gives no row and `UpsertPlace` returns `pgx.ErrNoRows`: it means "ignored, the stored row is newer", the row is untouched, and the importer must treat it as a normal outcome (count it), not as a failure. A new NULL date still updates the other fields but keeps the stored date (`COALESCE`), so a date is never erased. A refused write (SQLSTATE 23514) also leaves the existing row as it was. `UpsertPlace` returns `{ID, Inserted}` (`Inserted` is `xmax = 0`: a figure for the import report, never used to decide anything). `UpsertPlaces` (`places_batch.go`) runs many of them in one `pgx.Batch`: a batch on the pool is one implicit transaction, so one refused row rolls the whole batch back and the importer retries that batch one row at a time. `internal/dbtest` is the test helper that starts PostGIS. `cmd/worker` (River) arrives with a later issue.
 
 ## Configuration
 
@@ -241,8 +242,11 @@ docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy -c "DE
 
 - **Six categories:** `eat`, `cafe`, `nature`, `culture`, `stay`, `do` (`places.Categories()`), the same slugs as the CHECK of migration 00003. `other` exists only as "not mapped" and is never importable.
 - **Mapping as data:** [`internal/places/category_map.txt`](internal/places/category_map.txt), one `<label> <category>` per line, embedded in the binary. The path of a record (primary label, then its hierarchy) is walked from the most specific label to the most general; the first label found wins, nothing found is `other`. An explicit `other` entry stops the walk. Labels are `^[a-z0-9_]+$`. The three private-lodging labels (ADR 0008) can never be listed: the parser refuses them.
-- **`places.Validate(candidate, options)`** returns a normalised `Place` (the fields of `db.UpsertPlaceParams`) or a `Reason`, the first rule that failed. A `Reason` is an enum with a stable name (`Reason.String()`, `places.Rejections()`), made for counters; it never holds a value of the record. The rules, in order: labels, private lodging (whole path), category, operating status (only `open`), confidence (missing is rejected; 0.7, or 0.5 for nature, from the #55 spike, in `category.go`), coordinates and bounding box (Braga, lon then lat; `places.DefaultBox()` returns a copy of the default box), name (a raw limit of 800 bytes first; then NFC, trimmed, spaces collapsed, control characters AND format characters (Unicode category Cf, which includes zero-width characters, the joiner and bidi overrides) removed, the Hangul fillers and the blank braille pattern treated as spaces; at least one letter or number must remain, so a name of only marks, punctuation, symbols or invisible characters is `empty_name`; at most 200 characters), `source_key` and `source_record_id` (`^[A-Za-z0-9._:-]{1,128}$`), `sources` (1 to 8 entries of `dataset`, `id`, `license`), external updated time (from 1900-01-01 UTC to 5 minutes ahead of the clock, both inclusive; a date in the future would freeze the row, because an older date never replaces a newer one). A bad website never rejects a record: it is dropped (the last host label must start with a letter, which refuses IP addresses in any notation; this is not an SSRF filter) (`WebsiteDropped`), and the URL is not stored today (decision D6 of plan 56).
+- **`places.Validate(candidate, options)`** returns a normalised `Place` (the fields of `db.UpsertPlaceParams`) or a `Reason`, the first rule that failed. A `Reason` is an enum with a stable name (`Reason.String()`, `places.Rejections()`), made for counters; it never holds a value of the record. The rules, in order: labels, private lodging (whole path), category (unmapped, or a `lodging` label that is not on the stay allowlist, see below), operating status (only `open`), confidence (missing is rejected; 0.7, or 0.5 for nature, from the #55 spike, in `category.go`), coordinates and bounding box (Braga, lon then lat; `places.DefaultBox()` returns a copy of the default box), name (a raw limit of 800 bytes first; then NFC, trimmed, spaces collapsed, control characters AND format characters (Unicode category Cf, which includes zero-width characters, the joiner and bidi overrides) removed, the Hangul fillers and the blank braille pattern treated as spaces; at least one letter or number must remain, so a name of only marks, punctuation, symbols or invisible characters is `empty_name`; at most 200 characters), `source_key` and `source_record_id` (`^[A-Za-z0-9._:-]{1,128}$`), `sources` (1 to 8 entries of `dataset`, `id`, `license`; the first `dataset` must equal `source_key`, decision T5), external updated time (from 1900-01-01 UTC to 5 minutes ahead of the clock, both inclusive; a date in the future would freeze the row, because an older date never replaces a newer one). A bad website never rejects a record: it is dropped (the last host label must start with a letter, which refuses IP addresses in any notation; this is not an SSRF filter) (`WebsiteDropped`), and the URL is not stored today (decision D6 of plan 56).
 - **Private lodging** is off by default. `Options.AllowPrivateLodging` only lifts this validator's check. The database CHECK looks at the PRIMARY label (`source_label`) only: with the opt-in, a record that has one of the three labels only in its hierarchy passes both Go and the database, and one with it as primary label is still refused by the database. A real opt-in needs a new migration and an update of ADR 0008 with the legal basis. A private-lodging record accepted this way never carries a website (`WebsiteDropped`).
+
+- **Stay allowlist (decision T1 of review 0057).** `lodging` no longer maps to `stay` as a whole. Only `hotel`, `hostel`, `motel`, `resort` and `campground` map to `stay` (business lodging). Any other label under `lodging` (`bed_and_breakfast`, `cottage`, `cabin`, `lodge`, `inn`, and everything not listed) maps to the internal value `unlisted_stay`: `Validate` rejects the record with `ReasonUnlistedStayLabel` (`unlisted_stay_label`) and the importer counts it by its primary label, so the allowlist can be decided from real numbers. The labels that plan 56 (question 12) says may be private homes are left out on purpose, and `guest_house`, `holiday_rental_home` and `private_lodging` stay out at any position of the path. `TestStayAllowlist` pins the exact list: adding a label means changing that test in the same diff. Under the (dormant) private-lodging opt-in, a private label counts as `stay`.
+- **One `source_key` per dataset (decision T5).** `Validate` rejects a record whose `source_key` differs from `sources[0].dataset` (`source_key_mismatch`). The key is what separates two origins in the table (the unique index is on `(source_key, source_record_id)`), so the first attribution entry must name the same dataset; further entries are extra attributions. No migration: the importer is the only writer, and this check is cheap, exact and tested; a database CHECK would only guard hand-written SQL, and the `sources` CHECK of 00003 already limits what a hand-written row can hold. The database side of B3 (charset of `source_key` and `source_record_id`) is still only in Go.
 
 ```powershell
 # unit tests (the "Windows with Smart App Control" command above runs them with the rest)
@@ -253,6 +257,91 @@ docker run --rm -v "${PWD}\backend:/src" -v outsy-gomod:/go/pkg/mod -v outsy-goc
 ```
 
 `TestSQLConstraintsMatchGo` (build tag `integration`) reads `db/migrations/00003_places_provenance.sql` and fails if the categories, the private-lodging labels, the label pattern or the `sources` limits in Go differ from the CHECKs. It needs no database but needs the migrations folder, which only the integration command mounts, so the plain unit command does not run it.
+
+## Importing places
+
+`cmd/places-import` reads a **local, already filtered** file of place records and writes them with `UpsertPlace`. The code is in `internal/places/importer`. The data file is never in git: the command refuses a file that sits inside a git working tree (a `.git` in its folder or in any parent), is not a regular file, or is larger than `-max-file-mib`. The check needs the `.git` folder to be visible, so it cannot see a repository from inside the Docker command below (the file is mounted at `/in`): there the protection is the `.gitignore` of `data/`. Do not put the file anywhere git tracks.
+
+### Input format (the contract with the filtering script, issue #59)
+
+NDJSON in UTF-8: one JSON object per line, LF or CRLF, blank lines ignored. The struct `importer.Record` is the schema, and decoding **rejects any key that is not in it** (also inside `sources`), so a raw record with a phone, an address or a website cannot slip in: there is no field for them (decision D6 of plan 56).
+
+| Key | Type | Rule |
+|---|---|---|
+| `source_key` | string | `^[A-Za-z0-9._:-]{1,128}$`. One per dataset and version, **equal to `sources[0].dataset`** (T5) |
+| `source_record_id` | string | same pattern. With `source_key` it is the identity of the row: importing it again updates the row |
+| `name` | string | at most 800 raw bytes; normalised (NFC, trimmed, spaces collapsed, control and invisible characters removed); 1 to 200 characters with a letter or a number; must not start with `[dev] ` after that |
+| `lon`, `lat` | number | WGS84 degrees, **longitude first**. Missing, NaN or outside the box (Braga: lon -8.79 to -8.07, lat 41.28 to 41.80) is rejected |
+| `label` | string | the source's primary taxonomy label, `^[a-z0-9_]+$`, at most 64 bytes. Stored as `source_label` |
+| `hierarchy` | array of string | the full taxonomy path, **general to specific** (the primary label may repeat at the end), at most 16 labels, same pattern. The category is the first mapped label walking from `label` up the hierarchy, so an unmapped primary label takes the category of its nearest mapped parent (an unmapped `label` under `geographic_entities` is `nature`) |
+| `confidence` | number | 0 to 1, **required**. At least 0.7 (0.5 for nature) |
+| `operating_status` | string | `open` is imported; `permanently_closed` and `temporarily_closed` are rejected and counted; anything else is `unknown_status` |
+| `sources` | array of `{dataset, id, license}` | 1 to 8 entries, each value 1 to 128 characters of `A-Za-z0-9._:/+-` (license: an SPDX id). The first `dataset` equals `source_key`. Stored as given: **replaced**, not merged, on every import |
+| `external_updated_at` | string, optional | RFC 3339, from 1900-01-01 UTC to 5 minutes ahead of the clock. Drives "older data never wins" |
+
+```json
+{"source_key":"dataset_a","source_record_id":"rec_1","name":"Cafe Central","lon":-8.42,"lat":41.55,"label":"coffee_shop","hierarchy":["food_and_drink","cafe","coffee_shop"],"confidence":0.9,"operating_status":"open","sources":[{"dataset":"dataset_a","id":"rec_1","license":"CC0-1.0"}],"external_updated_at":"2026-11-01T10:00:00Z"}
+```
+
+The filtering script (#59) may already drop what it knows is excluded, but the importer repeats every check: a record it rejects is counted, never written.
+
+### Running it
+
+`-dry-run` validates and prints the report without a database (and without `DATABASE_URL`). A real run needs the stack up and the migrations applied; `DATABASE_URL` comes from the environment (`--env-file infra/.env`, as for `migrate`) and is never printed. `$GO` and `@M` are the variables defined in "Windows with Smart App Control" above; `$DATA` is the folder that holds your file.
+
+```powershell
+$DATA = "${PWD}\data\places"     # example: the folder with the filtered file, outside what git tracks
+
+# 1. dry run: what would happen, nothing is written
+docker run --rm --init -v "${DATA}:/in:ro" @M $GO sh -c "go build -o /tmp/pi ./cmd/places-import && exec /tmp/pi -file /in/places.ndjson -dry-run"
+
+# 2. the real import (stack up, migrations applied); Ctrl+C stops it cleanly (build, then exec: the signal reaches the importer, as in the API command)
+docker run --rm -it --init --network outsy_default --env-file infra/.env -v "${DATA}:/in:ro" @M $GO sh -c "go build -o /tmp/pi ./cmd/places-import && exec /tmp/pi -file /in/places.ndjson"
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-file` | required | the NDJSON file |
+| `-dry-run` | off | validate and report, write nothing |
+| `-max-records` | 500000 | more non-blank lines than this stops the run (exit 1); the valid ones read before are written |
+| `-max-file-mib` | 256 | a larger file is refused before reading |
+| `-timeout` | 30m | limit for the whole run |
+| `-batch-timeout` | 30s | limit for one batch (and for one row of a retried batch); also the server-side `statement_timeout` unless the URL sets one |
+
+Fixed limits: 500 records per batch, 16 KiB per line (a longer line is skipped without reading it into memory and counted as `line_too_long`), 100 rows refused by the database before the run stops. The pool has 2 connections. The file is read as a stream: memory does not grow with the file.
+
+Keep the file under `data/` (ignored by git): inside Docker the "inside a git tree" check cannot see the repository, so `.gitignore` is the only protection. `accepted` counts records that passed validation; after a Ctrl+C or a read error (exit 1) the pending batch (up to 499 records) was not written. For a remote database put `sslmode=require` (or stricter) in `DATABASE_URL`: the driver default is `prefer`, which falls back to plain text.
+
+**Exit codes:** `0` the run finished (validation rejections alone still exit 0; read the report); `1` the run failed or was interrupted (limit hit, database down, Ctrl+C, bad file), with the report of what was done; `2` bad command line; `3` the run finished but the database refused some rows.
+
+### The report
+
+Counts only, printed to stdout also when the run fails: `lines`, `accepted`, `rejected`, `inserted`, `updated`, `ignored_older`, `db_error`; rejected by reason (with the first three line numbers of each reason, to find them in the file); accepted by category; the labels rejected under `lodging` because they are not on the stay allowlist (the numbers for the decision on `bed_and_breakfast`, `cottage`, ...; only the labels named in `countedUnlistedStay` are printed, any other goes to `_other_labels`, because the validator checks the shape of a label, not that it exists); the private-lodging labels rejected (ADR 0008); the database refusals by `<SQLSTATE> <constraint name>`. Rejection reasons: the `places.Reason` names (`invalid_label`, `private_lodging`, `unmapped_category`, `unlisted_stay_label`, `permanently_closed`, `temporarily_closed`, `unknown_status`, `missing_confidence`, `invalid_confidence`, `low_confidence`, `invalid_coordinates`, `outside_bbox`, `invalid_name`, `empty_name`, `name_too_long`, `invalid_source_key`, `invalid_source_record_id`, `invalid_sources`, `source_key_mismatch`, `invalid_updated_at`) plus the importer's own: `malformed_json`, `unknown_field`, `line_too_long`, `dev_name`.
+
+**Nothing of a record is ever printed or put in an error:** no name, coordinate, id, line or driver message. Postgres writes the whole failing row into the `Detail` of a refused-row error; the importer reads only the SQLSTATE and the constraint name (both checked against a fixed pattern), and the tests use a sentinel name and coordinates to prove it. Before production the database should also run with `log_error_verbosity = terse` (M2 of review 0056), because the server log still gets the `DETAIL`.
+
+### How it works, and its limits
+
+- **Idempotent:** the key is `(source_key, source_record_id)`. A second run of the same file gives the same rows (same ids and values) and reports `inserted 0`, `updated N`. `ingested_at` is rewritten each time (it means "last time it came in"). The same key twice in one file: the second wins (counted as an update).
+- **Batches:** each batch of 500 is one `pgx.Batch` on the pool, which Postgres runs as one implicit transaction. When the database refuses a row (SQLSTATE class 22 or 23: a CHECK, a bad value), the whole batch is rolled back and the importer **retries that batch one row at a time**: the good rows are written, each bad row is counted by SQLSTATE and constraint, and the run goes on. Any other error (connection lost, timeout, missing table, SQLSTATE of another class) is not about a row: the run stops with a fixed message and exit 1. A refused row costs 500 single statements, which is fine because refusals are rare (validation catches almost everything first).
+- **Older data never wins:** `pgx.ErrNoRows` from `UpsertPlace` (the stored row is newer) is counted as `ignored_older`, not as an error. A record with no date updates the fields and keeps the stored date.
+- **The `[dev]` rows are never touched:** a row is written only by its `(source_key, source_record_id)`, and the `[dev]` rows have no `source_key`; on top of that a record whose name starts with `[dev] ` is rejected as `dev_name`. The importer never deletes anything.
+- **Known limit (M3 of review 0056):** a record that used to be imported and whose label is excluded now (for example it became `bed_and_breakfast`) is rejected, but the old row stays in the table; the importer deletes nothing. Clean-up is a separate, deliberate step.
+- **`sources` is replaced, not merged:** the file is the truth about the attribution of a record. The first entry must name the `source_key`, so one dataset's import cannot take over another dataset's rows.
+- **Needs migration 00003** and the six categories of the database; there is no migration for the importer.
+
+```powershell
+# the database after a real run (stack up). By category (only imported rows, not the [dev] ones):
+docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy -c "SELECT category_slug, count(*) FROM places WHERE source_key IS NOT NULL GROUP BY 1 ORDER BY 1"
+
+# the [dev] rows are untouched: the count (2607 if the seed is loaded) and a fingerprint; run it before and after, both lines must be equal
+docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy -tAc "SELECT count(*), md5(string_agg(id::text || name || ST_AsText(geom) || coalesce(category_slug, ''), '|' ORDER BY id)) FROM places WHERE name LIKE '[dev] %'"
+
+# idempotent: run the import twice; the second report says inserted 0, and this fingerprint of the imported rows is the same before and after
+docker compose -f infra/docker-compose.yml exec db psql -U outsy -d outsy -tAc "SELECT count(*), md5(string_agg(id::text || source_record_id || name || ST_AsText(geom) || category_slug || coalesce(external_updated_at::text, '') || sources::text, '|' ORDER BY id)) FROM places WHERE source_key IS NOT NULL"
+```
+
+`internal/places/importer` has unit tests with a fake `Store` (the logic runs without a database), a fuzz test on the whole reader and decoder (`go test -run XXX -fuzz FuzzRun -fuzztime 20s ./internal/places/importer`), and integration tests on a real PostGIS (build tag `integration`, the same command as above): the round trip of every field, idempotence, the age guard, the `[dev]` rows, values exactly on every limit (128-character keys, 8 sources, 200-character name, box corners), a refused row in a batch of 1201, and the command end to end (`cmd/places-import`).
 
 ## Updating Go
 

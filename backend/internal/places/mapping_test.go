@@ -52,7 +52,7 @@ func TestCategoryMapData(t *testing.T) {
 		if !validLabel(label) {
 			t.Errorf("invalid label %q", label)
 		}
-		if !cat.Valid() && cat != Other {
+		if !cat.Valid() && cat != Other && cat != unlistedStay {
 			t.Errorf("label %q maps to %q, which is not a category", label, cat)
 		}
 		if isPrivateLodging(label) {
@@ -68,6 +68,34 @@ func TestCategoryMapData(t *testing.T) {
 	for _, label := range PrivateLodgingLabels() {
 		if _, ok := categoryMap[label]; ok {
 			t.Errorf("%q must not be in the mapping", label)
+		}
+	}
+}
+
+// The stay allowlist is a decision (T1 of review 0057), so its exact content is pinned here: adding
+// a label means changing this list on purpose, in a diff somebody reads. Labels the plan (question
+// 12) says may be private homes are not on it.
+func TestStayAllowlist(t *testing.T) {
+	t.Parallel()
+	var stay, unlisted []string
+	for label, cat := range categoryMap {
+		switch cat {
+		case Stay:
+			stay = append(stay, label)
+		case unlistedStay:
+			unlisted = append(unlisted, label)
+		}
+	}
+	slices.Sort(stay)
+	if want := []string{"campground", "hostel", "hotel", "motel", "resort"}; !slices.Equal(stay, want) {
+		t.Errorf("stay allowlist = %v, want %v", stay, want)
+	}
+	if want := []string{"lodging"}; !slices.Equal(unlisted, want) {
+		t.Errorf("unlisted_stay labels = %v, want %v", unlisted, want)
+	}
+	for _, label := range []string{"bed_and_breakfast", "cottage", "cabin", "lodge"} {
+		if cat := categoryMap[label]; cat == Stay {
+			t.Errorf("%q is on the stay allowlist: the owner may be a private person", label)
 		}
 	}
 }
@@ -89,6 +117,8 @@ func TestParseMapping(t *testing.T) {
 		{"three fields", "bar cafe eat\n", true},
 		{"private lodging label", "guest_house stay\n", true},
 		{"private lodging label as other", "private_lodging other\n", true},
+		{"private lodging label as unlisted_stay", "guest_house unlisted_stay\n", true},
+		{"unlisted_stay is a valid value", "lodging unlisted_stay\n", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -124,7 +154,16 @@ func TestCategoryOf(t *testing.T) {
 		{"park is nature", []string{"park", "geographic_entities"}, Nature},
 		{"playground is other even inside a park", []string{"playground", "park"}, Other},
 		{"museum is culture", []string{"museum"}, Culture},
-		{"hotel is stay through lodging", []string{"hotel", "lodging"}, Stay},
+		{"hotel is stay", []string{"hotel", "lodging"}, Stay},
+		{"hotel alone is stay", []string{"hotel"}, Stay},
+		{"an unknown kind under hotel is stay", []string{"boutique_hotel", "hotel", "lodging"}, Stay},
+		{"hostel, motel, resort and campground are stay", []string{"campground", "lodging"}, Stay},
+		{"bed and breakfast is not on the allowlist", []string{"bed_and_breakfast", "lodging"}, unlistedStay},
+		{"cottage is not on the allowlist", []string{"cottage", "lodging"}, unlistedStay},
+		{"cabin is not on the allowlist", []string{"cabin", "lodging"}, unlistedStay},
+		{"lodge is not on the allowlist", []string{"lodge", "lodging"}, unlistedStay},
+		{"lodging alone is not on the allowlist", []string{"lodging"}, unlistedStay},
+		{"the nature parent beats an unmapped primary label", []string{"some_new_trail", "geographic_entities"}, Nature},
 		{"first match wins: specific beats general", []string{"winery", "food_and_drink"}, Do},
 		{"unknown label falls to the parent", []string{"something_new", "museum"}, Culture},
 		{"nothing mapped", []string{"something_new", "unknown_root"}, Other},
