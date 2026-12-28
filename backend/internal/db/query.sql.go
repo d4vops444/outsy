@@ -94,7 +94,7 @@ SET name                = EXCLUDED.name,
 WHERE places.external_updated_at IS NULL
    OR EXCLUDED.external_updated_at IS NULL
    OR EXCLUDED.external_updated_at >= places.external_updated_at
-RETURNING id
+RETURNING id, (xmax = 0) AS inserted
 `
 
 type UpsertPlaceParams struct {
@@ -109,6 +109,11 @@ type UpsertPlaceParams struct {
 	ExternalUpdatedAt pgtype.Timestamptz
 }
 
+type UpsertPlaceRow struct {
+	ID       int64
+	Inserted bool
+}
+
 // One place from a source, keyed by (source_key, source_record_id). ST_Point takes
 // (x, y) = (longitude, latitude). The importer validates the values (coordinates
 // included) before calling this; the table CHECKs are the last line.
@@ -117,7 +122,10 @@ type UpsertPlaceParams struct {
 // guard blocks the update RETURNING gives no row, so :one returns pgx.ErrNoRows, which means
 // "ignored, the stored row is newer" and the row is untouched. A new NULL date still updates
 // the other fields but keeps the stored date (COALESCE), so a date is never erased.
-func (q *Queries) UpsertPlace(ctx context.Context, arg UpsertPlaceParams) (int64, error) {
+// "inserted" is true for a new row and false for an update (xmax is 0 only on a fresh insert);
+// it is for the importer's report counts only, never for a decision (xmax is an
+// implementation detail of Postgres row versions, not a documented contract).
+func (q *Queries) UpsertPlace(ctx context.Context, arg UpsertPlaceParams) (UpsertPlaceRow, error) {
 	row := q.db.QueryRow(ctx, upsertPlace,
 		arg.Name,
 		arg.Lon,
@@ -129,7 +137,7 @@ func (q *Queries) UpsertPlace(ctx context.Context, arg UpsertPlaceParams) (int64
 		arg.Sources,
 		arg.ExternalUpdatedAt,
 	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
+	var i UpsertPlaceRow
+	err := row.Scan(&i.ID, &i.Inserted)
+	return i, err
 }

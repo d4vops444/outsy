@@ -26,6 +26,9 @@ LIMIT @max_results::int;
 -- guard blocks the update RETURNING gives no row, so :one returns pgx.ErrNoRows, which means
 -- "ignored, the stored row is newer" and the row is untouched. A new NULL date still updates
 -- the other fields but keeps the stored date (COALESCE), so a date is never erased.
+-- "inserted" is true for a new row and false for an update (xmax is 0 only on a fresh insert);
+-- it is for the importer's report counts only, never for a decision (xmax is an
+-- implementation detail of Postgres row versions, not a documented contract).
 INSERT INTO places (name, geom, category_slug, source_key, source_record_id,
                     source_label, sources, external_updated_at, ingested_at)
 VALUES (@name::text, ST_Point(@lon::float8, @lat::float8, 4326), @category_slug::text,
@@ -42,4 +45,4 @@ SET name                = EXCLUDED.name,
 WHERE places.external_updated_at IS NULL
    OR EXCLUDED.external_updated_at IS NULL
    OR EXCLUDED.external_updated_at >= places.external_updated_at
-RETURNING id;
+RETURNING id, (xmax = 0) AS inserted;

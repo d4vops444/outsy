@@ -185,8 +185,34 @@ func TestValidateRejects(t *testing.T) {
 		{"private lodging also unmapped elsewhere still counts as private", func(c *Candidate) {
 			c.PrimaryLabel, c.Hierarchy = "cottage", []string{"guest_house"}
 		}, opts(), ReasonPrivateLodging},
-		{"similar labels are not excluded", func(c *Candidate) { c.PrimaryLabel, c.Hierarchy = "guest_houses", []string{"lodging"} }, opts(), ReasonNone},
+		{"similar labels are not excluded, but under lodging they are unlisted", func(c *Candidate) { c.PrimaryLabel, c.Hierarchy = "guest_houses", []string{"lodging"} }, opts(), ReasonUnlistedStayLabel},
+		{"similar label with an allowlisted parent is accepted", func(c *Candidate) {
+			c.PrimaryLabel, c.Hierarchy = "guest_houses", []string{"lodging", "hotel"}
+		}, opts(), ReasonNone},
 		{"opt-in lets guest_house through", func(c *Candidate) { c.PrimaryLabel, c.Hierarchy = "guest_house", []string{"lodging"} }, Options{AllowPrivateLodging: true, Now: opts().Now}, ReasonNone},
+
+		// stay allowlist (T1 of review 0057): only listed labels are a stay; every other label under
+		// lodging is rejected with its own reason, so it can be counted
+		{"hotel is a stay", func(c *Candidate) { c.PrimaryLabel, c.Hierarchy = "hotel", []string{"lodging", "hotel"} }, opts(), ReasonNone},
+		{"hostel is a stay", func(c *Candidate) { c.PrimaryLabel, c.Hierarchy = "hostel", []string{"lodging"} }, opts(), ReasonNone},
+		{"bed_and_breakfast is unlisted", func(c *Candidate) { c.PrimaryLabel, c.Hierarchy = "bed_and_breakfast", []string{"lodging"} }, opts(), ReasonUnlistedStayLabel},
+		{"cottage is unlisted", func(c *Candidate) { c.PrimaryLabel, c.Hierarchy = "cottage", []string{"lodging", "cottage"} }, opts(), ReasonUnlistedStayLabel},
+		{"cabin is unlisted", func(c *Candidate) { c.PrimaryLabel, c.Hierarchy = "cabin", []string{"lodging"} }, opts(), ReasonUnlistedStayLabel},
+		{"lodge is unlisted", func(c *Candidate) { c.PrimaryLabel, c.Hierarchy = "lodge", []string{"lodging"} }, opts(), ReasonUnlistedStayLabel},
+		{"lodging as the primary label is unlisted", func(c *Candidate) { c.PrimaryLabel, c.Hierarchy = "lodging", nil }, opts(), ReasonUnlistedStayLabel},
+		{"an unmapped label with a mapped parent takes the parent's category", func(c *Candidate) {
+			c.PrimaryLabel, c.Hierarchy, c.Confidence = "some_new_trail", []string{"geographic_entities", "some_new_trail"}, fptr(0.5)
+		}, opts(), ReasonNone},
+
+		// T5: source_key and sources[0].dataset name the same dataset
+		{"key differs from the first dataset", func(c *Candidate) { c.Sources[0].Dataset = "dataset_b" }, opts(), ReasonSourceKeyMismatch},
+		{"key differs only in case", func(c *Candidate) { c.Sources[0].Dataset = "Dataset_A" }, opts(), ReasonSourceKeyMismatch},
+		{"only the first entry is compared", func(c *Candidate) {
+			c.Sources = append(c.Sources, SourceEntry{Dataset: "dataset_b", ID: "x", License: "MIT"})
+		}, opts(), ReasonNone},
+		{"the matching dataset in the second entry is not enough", func(c *Candidate) {
+			c.Sources = []SourceEntry{{Dataset: "dataset_b", ID: "x", License: "MIT"}, c.Sources[0]}
+		}, opts(), ReasonSourceKeyMismatch},
 
 		// source key and record id (B3 of review 0056)
 		{"key empty", func(c *Candidate) { c.SourceKey = "" }, opts(), ReasonInvalidSourceKey},
@@ -196,9 +222,9 @@ func TestValidateRejects(t *testing.T) {
 		{"key with newline", func(c *Candidate) { c.SourceKey = "dataset_a\n" }, opts(), ReasonInvalidSourceKey},
 		{"key with pipe", func(c *Candidate) { c.SourceKey = "a|b" }, opts(), ReasonInvalidSourceKey},
 		{"key non-ASCII", func(c *Candidate) { c.SourceKey = "datas\u00e9t" }, opts(), ReasonInvalidSourceKey},
-		{"key 128", func(c *Candidate) { c.SourceKey = long(128) }, opts(), ReasonNone},
+		{"key 128", func(c *Candidate) { c.SourceKey = long(128); c.Sources[0].Dataset = c.SourceKey }, opts(), ReasonNone},
 		{"key 129", func(c *Candidate) { c.SourceKey = long(129) }, opts(), ReasonInvalidSourceKey},
-		{"key with every allowed symbol", func(c *Candidate) { c.SourceKey = "A.b_c:d-1" }, opts(), ReasonNone},
+		{"key with every allowed symbol", func(c *Candidate) { c.SourceKey = "A.b_c:d-1"; c.Sources[0].Dataset = c.SourceKey }, opts(), ReasonNone},
 		{"record id empty", func(c *Candidate) { c.SourceRecordID = "" }, opts(), ReasonInvalidSourceRecordID},
 		{"record id spaces only", func(c *Candidate) { c.SourceRecordID = "  " }, opts(), ReasonInvalidSourceRecordID},
 		{"record id with a serialised record", func(c *Candidate) { c.SourceRecordID = `{"phone":"x"}` }, opts(), ReasonInvalidSourceRecordID},
@@ -209,7 +235,10 @@ func TestValidateRejects(t *testing.T) {
 		{"key with plus", func(c *Candidate) { c.SourceKey = "a+b" }, opts(), ReasonInvalidSourceKey},
 		{"record id with slash", func(c *Candidate) { c.SourceRecordID = "a/b" }, opts(), ReasonInvalidSourceRecordID},
 		{"record id with plus", func(c *Candidate) { c.SourceRecordID = "a+b" }, opts(), ReasonInvalidSourceRecordID},
-		{"sources keep the slash and the plus", func(c *Candidate) { c.Sources[0].ID, c.Sources[0].Dataset = "a/b", "a+b" }, opts(), ReasonNone},
+		{"sources keep the slash and the plus", func(c *Candidate) {
+			c.Sources[0].ID = "a/b"
+			c.Sources = append(c.Sources, SourceEntry{Dataset: "a+b", ID: "x/y", License: "GPL-2.0+"})
+		}, opts(), ReasonNone},
 
 		// sources: 1 to 8 entries, three keys, 1 to 128 characters of [A-Za-z0-9._:/+-]
 		{"sources nil", func(c *Candidate) { c.Sources = nil }, opts(), ReasonInvalidSources},
@@ -396,5 +425,30 @@ func TestPlaceFitsUpsertPlaceParams(t *testing.T) {
 	}
 	if params.CategorySlug != "cafe" || len(params.Sources) == 0 {
 		t.Errorf("unexpected params: %+v", params)
+	}
+}
+
+// The category comes from the whole path: an unmapped primary label takes the category of its
+// nearest mapped parent, and source_label keeps the primary label of the source.
+func TestValidateCategoryFromHierarchy(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		primary   string
+		hierarchy []string
+		want      Category
+	}{
+		{"nature parent", "some_new_trail", []string{"geographic_entities", "some_new_trail"}, Nature},
+		{"food parent", "some_new_kitchen", []string{"food_and_drink"}, Eat},
+		{"allowlisted stay parent", "boutique_hotel", []string{"lodging", "hotel", "boutique_hotel"}, Stay},
+		{"the nearest mapped parent wins", "some_new_pub", []string{"food_and_drink", "bar", "some_new_pub"}, Cafe},
+	}
+	for _, tc := range tests {
+		c := okCandidate()
+		c.PrimaryLabel, c.Hierarchy, c.Confidence = tc.primary, tc.hierarchy, fptr(0.9)
+		p, r := Validate(c, opts())
+		if r != ReasonNone || p.Category != tc.want || p.SourceLabel != tc.primary {
+			t.Errorf("%s: reason %v, category %q, label %q; want accepted, %q, %q", tc.name, r, p.Category, p.SourceLabel, tc.want, tc.primary)
+		}
 	}
 }

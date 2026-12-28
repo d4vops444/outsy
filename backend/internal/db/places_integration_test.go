@@ -470,19 +470,19 @@ func TestUpsertPlace(t *testing.T) {
 		tx := dbtest.Tx(t, pool)
 		q := New(tx)
 
-		id1, err := q.UpsertPlace(ctx, upsertParams("src_a", "r1", "first"))
-		if err != nil || id1 == 0 {
-			t.Fatalf("first UpsertPlace() = %d, %v, want an id", id1, err)
+		r1, err := q.UpsertPlace(ctx, upsertParams("src_a", "r1", "first"))
+		if err != nil || r1.ID == 0 || !r1.Inserted {
+			t.Fatalf("first UpsertPlace() = %+v, %v, want an id and inserted", r1, err)
 		}
 		updated := upsertParams("src_a", "r1", "second")
 		updated.CategorySlug = "cafe"
 		updated.Sources = []byte(`[{"dataset":"dataset_b","id":"r1","license":"ODbL-1.0"}]`)
-		id2, err := q.UpsertPlace(ctx, updated)
+		r2, err := q.UpsertPlace(ctx, updated)
 		if err != nil {
 			t.Fatalf("second UpsertPlace() error = %v", err)
 		}
-		if id2 != id1 {
-			t.Errorf("second id = %d, want the same id %d", id2, id1)
+		if r2.ID != r1.ID || r2.Inserted {
+			t.Errorf("second result = %+v, want the same id %d and not inserted", r2, r1.ID)
 		}
 
 		var (
@@ -511,11 +511,11 @@ func TestUpsertPlace(t *testing.T) {
 		q := New(tx)
 		seen := map[int64]bool{}
 		for _, k := range [][2]string{{"src_a", "r1"}, {"src_a", "r2"}, {"src_b", "r1"}} {
-			id, err := q.UpsertPlace(ctx, upsertParams(k[0], k[1], "p"))
+			r, err := q.UpsertPlace(ctx, upsertParams(k[0], k[1], "p"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			seen[id] = true
+			seen[r.ID] = true
 		}
 		if len(seen) != 3 {
 			t.Errorf("distinct ids = %d, want 3", len(seen))
@@ -627,17 +627,19 @@ func TestUpsertPlaceKeepsNewerData(t *testing.T) {
 			q := New(tx)
 			first := upsertParams("src_a", "r1", "old")
 			first.ExternalUpdatedAt = tt.stored
-			id1, err := q.UpsertPlace(ctx, first)
+			r1, err := q.UpsertPlace(ctx, first)
 			if err != nil {
 				t.Fatal(err)
 			}
+			id1 := r1.ID
 			next := upsertParams("src_a", "r1", "new")
 			next.Lon += 0.01
 			next.CategorySlug = "cafe"
 			next.Sources = []byte(`[{"dataset":"dataset_b","id":"r1","license":"ODbL-1.0"}]`)
 			next.ExternalUpdatedAt = tt.next
 
-			id2, err := q.UpsertPlace(ctx, next)
+			r2, err := q.UpsertPlace(ctx, next)
+			id2 := r2.ID
 
 			wantName, wantLon, wantCategory, wantDataset, wantDate := "old", centerLon, "eat", "dataset_a", tt.stored
 			if tt.wantUpdated {
@@ -707,4 +709,86 @@ func TestUpsertPlaceUpdateToPrivateLodgingFails(t *testing.T) {
 	if n != 1 || name != "hotel place" || label != "hotel" {
 		t.Errorf("row = (%d rows, %q, %q), want (1, hotel place, hotel)", n, name, label)
 	}
+}
+
+// UpsertPlaces is UpsertPlace for many rows in one round trip. A batch sent on the pool is one
+// implicit transaction, so these tests commit: they use the pool, not a rolled-back transaction,
+// and delete their rows at the end (the other tests count the whole table).
+func TestUpsertPlacesBatch(t *testing.T) {
+	ctx := context.Background()
+	clean := func() {
+		if _, err := pool.Exec(ctx, "DELETE FROM places WHERE source_key LIKE 'src_batch%'"); err != nil {
+			t.Error(err)
+		}
+	}
+	clean()
+	t.Cleanup(clean)
+	day := func(d int) pgtype.Timestamptz {
+		return pgtype.Timestamptz{Time: time.Date(2026, 3, d, 12, 0, 0, 0, time.UTC), Valid: true}
+	}
+
+	t.Run("same results as UpsertPlace: inserted, updated, ignored as older", func(t *testing.T) {
+		defer clean()
+		stored := upsertParams("src_batch", "r2", "stored")
+		stored.ExternalUpdatedAt = day(10)
+		first, err := New(pool).UpsertPlace(ctx, stored)
+		if err != nil || !first.Inserted {
+			t.Fatalf("setup: %+v, %v", first, err)
+		}
+		a := upsertParams("src_batch", "r1", "a")
+		older := upsertParams("src_batch", "r2", "older")
+		older.ExternalUpdatedAt = day(9)
+		c := upsertParams("src_batch", "r3", "c")
+		a2 := upsertParams("src_batch", "r1", "a again") // the same key twice in one batch
+
+		got, err := UpsertPlaces(ctx, pool, []UpsertPlaceParams{a, older, c, a2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 4 || !got[0].Inserted || got[0].ID == 0 || !got[1].Ignored || !got[2].Inserted ||
+			got[3].Inserted || got[3].Ignored || got[3].ID != got[0].ID {
+			t.Fatalf("results = %+v", got)
+		}
+		var names []string
+		rows, err := pool.Query(ctx, "SELECT name FROM places WHERE source_key = 'src_batch' ORDER BY source_record_id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var n string
+			if err := rows.Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			names = append(names, n)
+		}
+		if want := []string{"a again", "stored", "c"}; !slices.Equal(names, want) {
+			t.Errorf("names = %v, want %v (the older row is untouched)", names, want)
+		}
+	})
+
+	t.Run("a refused row fails the batch and nothing of it is written", func(t *testing.T) {
+		defer clean()
+		good := upsertParams("src_batch2", "r1", "good")
+		bad := upsertParams("src_batch2", "r2", "bad")
+		bad.SourceLabel = "guest_house"
+		after := upsertParams("src_batch2", "r3", "after")
+
+		got, err := UpsertPlaces(ctx, pool, []UpsertPlaceParams{good, bad, after})
+
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "places_no_private_lodging" || got != nil {
+			t.Fatalf("UpsertPlaces() = %v, %v, want SQLSTATE 23514 on places_no_private_lodging and no results", got, err)
+		}
+		var n int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM places WHERE source_key = 'src_batch2'").Scan(&n); err != nil || n != 0 {
+			t.Errorf("rows after the failed batch = %d, %v, want 0 (the good row before it was rolled back too)", n, err)
+		}
+	})
+
+	t.Run("an empty batch does nothing", func(t *testing.T) {
+		if got, err := UpsertPlaces(ctx, pool, nil); got != nil || err != nil {
+			t.Errorf("UpsertPlaces(nil) = %v, %v", got, err)
+		}
+	})
 }

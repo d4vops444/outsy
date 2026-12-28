@@ -23,6 +23,11 @@ const (
 // database refuses it, and the validator never lets it through.
 const Other Category = "other"
 
+// unlistedStay is what "lodging" maps to when no more specific, allowlisted stay label is on the
+// path (a bed and breakfast, a cabin, ...): the owner may be a private person, so the record is
+// rejected and counted by label (ReasonUnlistedStayLabel). Like Other it is not one of the six.
+const unlistedStay Category = "unlisted_stay"
+
 var categories = [...]Category{Eat, Cafe, Nature, Culture, Stay, Do}
 
 // Categories returns the six importable categories, in the order of the product (a copy).
