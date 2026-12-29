@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/d4vops444/outsy/backend/internal/places"
 )
 
 // TestErrorCodesMatchContract checks that the keys of errorMessages (the codes the tests
@@ -49,5 +51,47 @@ func TestErrorCodesMatchContract(t *testing.T) {
 	known := slices.Sorted(maps.Keys(errorMessages))
 	if want := slices.Sorted(slices.Values(enum)); !slices.Equal(known, want) {
 		t.Errorf("errorMessages keys = %v, contract enum = %v: a code is missing on one side", known, want)
+	}
+}
+
+// TestPlaceCategoryMatchesTaxonomy checks that the enum of the field category of the Place schema
+// is exactly places.Categories() (#57) and that the field is required. The taxonomy is defined
+// once, in Go; the contract
+// copies it, and this test is what stops the copy from drifting.
+func TestPlaceCategoryMatchesTaxonomy(t *testing.T) {
+	t.Parallel()
+	_, file, _, _ := runtime.Caller(0)
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "..", "api", "openapi.yaml"))
+	if err != nil {
+		t.Fatalf("cannot read the contract: %v", err)
+	}
+	var spec struct {
+		Components struct {
+			Schemas struct {
+				Place struct {
+					Required   []string `yaml:"required"`
+					Properties struct {
+						Category struct {
+							Enum []string `yaml:"enum"`
+						} `yaml:"category"`
+					} `yaml:"properties"`
+				} `yaml:"Place"`
+			} `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(b, &spec); err != nil {
+		t.Fatalf("the contract is not valid YAML: %v", err)
+	}
+	place := spec.Components.Schemas.Place
+
+	var want []string
+	for _, c := range places.Categories() {
+		want = append(want, string(c))
+	}
+	if !slices.Equal(slices.Sorted(slices.Values(place.Properties.Category.Enum)), slices.Sorted(slices.Values(want))) {
+		t.Errorf("Place.category enum = %v, places.Categories() = %v", place.Properties.Category.Enum, want)
+	}
+	if !slices.Contains(place.Required, "category") {
+		t.Errorf("Place.required = %v, want category in it", place.Required)
 	}
 }

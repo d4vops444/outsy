@@ -3,10 +3,10 @@ import { expect, test as base } from '@playwright/test'
 // The API is simulated: the e2e job does not start the Go API (the contract is guarded by the
 // generated types). Three fixed places, nearest first, as the real API would return them.
 export const PLACES = [
-  { id: 1, name: 'Miradouro do Sameiro', lat: 41.5593, lon: -8.4271, distance_m: 850 },
+  { id: 1, name: 'Miradouro do Sameiro', category: 'nature', lat: 41.5593, lon: -8.4271, distance_m: 850 },
   // A name with markup: it must be shown as text, never as HTML (plan 4.3).
-  { id: 2, name: 'Jardim <b>da</b> Sé', lat: 41.5511, lon: -8.4262, distance_m: 1234 },
-  { id: 3, name: 'Bom Jesus', lat: 41.5547, lon: -8.3772, distance_m: 4800 },
+  { id: 2, name: 'Jardim <b>da</b> Sé', category: 'cafe', lat: 41.5511, lon: -8.4262, distance_m: 1234 },
+  { id: 3, name: 'Bom Jesus', category: 'culture', lat: 41.5547, lon: -8.3772, distance_m: 4800 },
 ]
 
 type Options = {

@@ -41,6 +41,7 @@ type placesResponse struct {
 	Places []struct {
 		ID        int64   `json:"id"`
 		Name      string  `json:"name"`
+		Category  string  `json:"category"`
 		Lat       float64 `json:"lat"`
 		Lon       float64 `json:"lon"`
 		DistanceM int     `json:"distance_m"`

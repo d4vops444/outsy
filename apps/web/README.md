@@ -209,20 +209,19 @@ Style and interface only: same data sources, same CSP, same credits (the credits
   The glyphs are drawn in code: SVG path data in `app/map/categories.ts` is painted on a canvas with `Path2D` and registered with `map.addImage` (`mapView.ts`); the list cards draw the same path in an inline `<svg>`. No sprite file, no download, nothing for the CSP to allow.
   The selected place has a bigger disc with a Snow ring.
 
-### Categories: the API does not have them yet
+### Categories
 
-**The API `Place` has no category field** (`api/openapi.yaml`, and the `places` table has none either), and the web does not touch the contract. So the whole machinery exists and runs with one value:
+The API `Place` always carries a `category`, one of six slugs (`eat`, `cafe`, `nature`, `culture`, `stay`, `do`; the taxonomy is defined in the backend, `api/openapi.yaml` copies it). There is no fallback category.
 
 | Piece | Where |
 |---|---|
-| `Category` (`food`, `nature`, `lodging`, `other`), colour and icon of each | `app/map/categories.ts` (`CATEGORY_LOOK`) |
-| **`categoryOf(place)`**: the only place that decides a category. **Returns `'other'` for every place today** | `app/map/categories.ts` |
+| `Category` and the colour and icon of each | `app/map/categories.ts` (`CATEGORY_LOOK`) |
+| `categoryOf(place)`: reads `place.category`. **Nothing is guessed from the name** | `app/map/categories.ts` |
 | The GeoJSON `category` property that the marker layers read (colour and glyph) | `placesToGeoJSON` in `app/map/places.ts` |
-| The card icon and label | `app/components/PlacesList.vue` (the label is shown when the category is not `other`) |
+| The card icon and label | `app/components/PlacesList.vue` |
 | Labels in both languages | `places.category.*` in `i18n/locales` |
 
-**Nothing is guessed from the name** (a "Restaurante" is not food until the data says so). When the API exposes a category, only `categoryOf` changes (plus `npm run gen:api`); a unit test reads the contract and fails the day `Place` gains a category, as a reminder.
-Colours: food orange, nature green, lodging purple, other neutral; every pair (Charcoal glyph on the colour, and the colour on the map) is tested for at least 3:1.
+A unit test fails if the six slugs here and the enum of `Place.category` in the contract ever differ. Every pair (Charcoal glyph on the colour, and the colour on the dark map) is tested for at least 3:1, and the six icons and colours are all different.
 
 ### Credits button
 

@@ -14,6 +14,7 @@ import (
 const placesWithinRadius = `-- name: PlacesWithinRadius :many
 SELECT id,
        name,
+       category_slug AS category,
        ST_Y(geom)::float8 AS lat,
        ST_X(geom)::float8 AS lon,
        ST_Distance(geom::geography, ST_Point($1::float8, $2::float8, 4326)::geography)::float8 AS distance_m
@@ -33,6 +34,7 @@ type PlacesWithinRadiusParams struct {
 type PlacesWithinRadiusRow struct {
 	ID        int64
 	Name      string
+	Category  string
 	Lat       float64
 	Lon       float64
 	DistanceM float64
@@ -63,6 +65,7 @@ func (q *Queries) PlacesWithinRadius(ctx context.Context, arg PlacesWithinRadius
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
+			&i.Category,
 			&i.Lat,
 			&i.Lon,
 			&i.DistanceM,

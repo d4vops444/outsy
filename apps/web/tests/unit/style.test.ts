@@ -127,7 +127,7 @@ describe('map style', () => {
     expect(colour).toContain('"category"')
     for (const category of CATEGORIES) expect(colour).toContain(CATEGORY_LOOK[category].color)
     const icon = noBasemap.layers.find((l) => l.id === 'places-icon')!
-    expect(icon).toMatchObject({ type: 'symbol', layout: { 'icon-image': ['concat', GLYPH_PREFIX, ['coalesce', ['get', 'category'], 'other']], 'icon-allow-overlap': true } })
+    expect(icon).toMatchObject({ type: 'symbol', layout: { 'icon-image': ['concat', GLYPH_PREFIX, ['get', 'category']], 'icon-allow-overlap': true } })
     expect(noBasemap.layers.find((l) => l.id === 'places-label')).toMatchObject({ type: 'symbol' })
   })
 

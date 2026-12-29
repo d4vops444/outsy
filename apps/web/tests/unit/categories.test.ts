@@ -13,8 +13,8 @@ const contrast = (a: string, b: string) => {
 }
 
 describe('categories', () => {
-  it('has food, nature, lodging and other, each with a colour and an icon', () => {
-    expect([...CATEGORIES]).toEqual(['food', 'nature', 'lodging', 'other'])
+  it('has the six categories of the API, each with a colour and an icon', () => {
+    expect([...CATEGORIES]).toEqual(['eat', 'cafe', 'nature', 'culture', 'stay', 'do'])
     for (const category of CATEGORIES) {
       expect(CATEGORY_LOOK[category].color).toMatch(/^#[0-9A-F]{6}$/i)
       expect(CATEGORY_LOOK[category].icon).toMatch(/^M[\d\sMLHVCSQTAZmlhvcsqtaz.,-]+$/) // SVG path data only: it ends up in a canvas and in a <svg>
@@ -30,14 +30,15 @@ describe('categories', () => {
     }
   })
 
-  it("categoryOf is 'other' for now: the API Place has no category field, and it is never guessed from the name", () => {
-    expect(categoryOf({ id: 1, name: 'Restaurante O Jardim', lat: 41.55, lon: -8.42, distance_m: 100 })).toBe('other')
-    expect(categoryOf({ id: 2, name: 'Parque da Cidade', lat: 41.55, lon: -8.42, distance_m: 100 })).toBe('other')
+  it('categoryOf reads the category the API sent, and never guesses one from the name', () => {
+    expect(categoryOf({ id: 1, name: 'Restaurante O Jardim', category: 'nature', lat: 41.55, lon: -8.42, distance_m: 100 })).toBe('nature')
+    expect(categoryOf({ id: 2, name: 'Parque da Cidade', category: 'do', lat: 41.55, lon: -8.42, distance_m: 100 })).toBe('do')
   })
 
-  it('the contract still has no category on Place (when it has, categoryOf must read it: this test is the reminder)', () => {
+  it('the categories are exactly the enum of Place.category in the contract', () => {
     const yaml = readFileSync(fileURLToPath(new URL('../../../../api/openapi.yaml', import.meta.url)), 'utf8')
     const place = yaml.slice(yaml.indexOf('    Place:\n'), yaml.indexOf('    Error:\n'))
-    expect(place).not.toMatch(/categor/i)
+    const enumText = /category:[\s\S]*?enum: \[([^\]]*)\]/.exec(place)?.[1] ?? ''
+    expect(enumText.split(',').map((s) => s.trim()).sort()).toEqual([...CATEGORIES].sort())
   })
 })

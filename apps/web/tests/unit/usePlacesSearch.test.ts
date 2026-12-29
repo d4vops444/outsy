@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { BRAGA_CENTER, usePlacesSearch } from '../../app/composables/usePlacesSearch'
 
 const BASE = 'http://localhost/api'
-const place = { id: 1, name: '[dev] Braga 1 km N', lat: 41.5593, lon: -8.427, distance_m: 1000 }
+const place = { id: 1, name: '[dev] Braga 1 km N', lat: 41.5593, lon: -8.427, distance_m: 1000, category: 'eat' as const }
 
 type Call = { url: string; method: string; body: unknown }
 

@@ -297,8 +297,8 @@ test.describe('places panel', () => {
     await expect(first.locator('svg[aria-hidden="true"]')).toHaveCount(1)
     await expect(first).toContainText('Miradouro do Sameiro')
     await expect(first).toContainText('850 m')
-    // Category "other" has an icon but no label: the contract has no category yet (see README).
-    await expect(first).not.toContainText('Other')
+    // The card shows the label of the category the API sent (the first place is nature).
+    await expect(first).toContainText('Nature')
     await first.getByRole('button').click()
     await expect(first.getByRole('button')).toHaveAttribute('aria-current', 'true')
   })

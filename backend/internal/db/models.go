@@ -15,7 +15,7 @@ type Place struct {
 	SourceKey         pgtype.Text
 	SourceRecordID    pgtype.Text
 	Sources           []byte
-	CategorySlug      pgtype.Text
+	CategorySlug      string
 	ExternalUpdatedAt pgtype.Timestamptz
 	IngestedAt        pgtype.Timestamptz
 	SourceLabel       pgtype.Text

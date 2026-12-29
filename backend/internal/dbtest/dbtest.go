@@ -144,15 +144,15 @@ const (
 // Deliberately NOT in distance order: the expected order comes from ORDER BY, not from
 // the order of insertion (ids).
 var seedPlaces = []struct {
-	name     string
-	lon, lat float64
+	name, category string
+	lon, lat       float64
 }{
-	{"porto", -8.6110, 41.1496}, // ~47 km: inside the maximum radius
-	{"6km-north", -8.4270, 41.6043},
-	{"4.5km-east", -8.3730, 41.5503}, // east-west degrees are shorter than north-south ones
-	{"lisbon", -9.1393, 38.7223},     // ~320 km: never inside it
-	{"1km-north", -8.4270, 41.5593},
-	{"swapped", 41.5503, -8.4270}, // lat and lon swapped: another continent
+	{"porto", "do", -8.6110, 41.1496}, // ~47 km: inside the maximum radius
+	{"6km-north", "culture", -8.4270, 41.6043},
+	{"4.5km-east", "nature", -8.3730, 41.5503}, // east-west degrees are shorter than north-south ones
+	{"lisbon", "stay", -9.1393, 38.7223},       // ~320 km: never inside it
+	{"1km-north", "eat", -8.4270, 41.5593},
+	{"swapped", "cafe", 41.5503, -8.4270}, // lat and lon swapped: another continent
 }
 
 // SeedPlaces fills the places table inside tx with the fixtures above, around
@@ -161,8 +161,8 @@ func SeedPlaces(t testing.TB, tx pgx.Tx) {
 	t.Helper()
 	for _, p := range seedPlaces {
 		if _, err := tx.Exec(context.Background(),
-			"INSERT INTO places (name, geom) VALUES ($1, ST_Point($2::float8, $3::float8, 4326))",
-			p.name, p.lon, p.lat); err != nil {
+			"INSERT INTO places (name, geom, category_slug) VALUES ($1, ST_Point($2::float8, $3::float8, 4326), $4)",
+			p.name, p.lon, p.lat, p.category); err != nil {
 			t.Fatalf("insert %s: %v", p.name, err)
 		}
 	}

@@ -18,10 +18,12 @@
     "count": "{n} place within {km} km | {n} places within {km} km",
     "retry": "Try again",
     "category": {
-      "food": "Food and drink",
+      "eat": "Eat",
+      "cafe": "Cafe",
       "nature": "Nature",
-      "lodging": "Places to stay",
-      "other": "Other"
+      "culture": "Culture",
+      "stay": "Stay",
+      "do": "Do"
     }
   },
   "map": {

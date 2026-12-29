@@ -18,10 +18,12 @@
     "count": "{n} sítio num raio de {km} km | {n} sítios num raio de {km} km",
     "retry": "Tentar outra vez",
     "category": {
-      "food": "Comer e beber",
+      "eat": "Comer",
+      "cafe": "Café",
       "nature": "Natureza",
-      "lodging": "Dormir",
-      "other": "Outros"
+      "culture": "Cultura",
+      "stay": "Dormir",
+      "do": "Fazer"
     }
   },
   "map": {
