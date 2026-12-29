@@ -283,7 +283,7 @@ NDJSON in UTF-8: one JSON object per line, LF or CRLF, blank lines ignored. The 
 {"source_key":"dataset_a","source_record_id":"rec_1","name":"Cafe Central","lon":-8.42,"lat":41.55,"label":"coffee_shop","hierarchy":["food_and_drink","cafe","coffee_shop"],"confidence":0.9,"operating_status":"open","sources":[{"dataset":"dataset_a","id":"rec_1","license":"CC0-1.0"}],"external_updated_at":"2026-11-01T10:00:00Z"}
 ```
 
-The filtering script (#59) may already drop what it knows is excluded, but the importer repeats every check: a record it rejects is counted, never written.
+The filtering script (#59, `infra/places/build_places_file.py`, see `infra/places/README.md`) may already drop what it knows is excluded, but the importer repeats every check: a record it rejects is counted, never written.
 
 ### Running it
 
