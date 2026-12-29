@@ -1,0 +1,11 @@
+# Copy to infra/routing/sources.local (git-ignored) and fill in the real values.
+# Plain KEY=value lines, no quotes. Never commit the real file.
+PBF_URL=https://example.invalid/region/latest.osm.pbf
+
+# SHA-256 of the extract: 64 lowercase hex digits. EMPTY ON PURPOSE: build-tiles.ps1 refuses to run until you fill it.
+# Why: it is how you tell the build which file you decided to trust, so a truncated or swapped download is caught.
+# How: download the extract, compute its hash with
+#   (Get-FileHash data/routing/the-file.osm.pbf -Algorithm SHA256).Hash.ToLower()
+# and, before you paste it here, compare the file with the checksum the download site publishes.
+# Pin a new value each time you download a newer extract.
+PBF_SHA256=
