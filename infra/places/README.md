@@ -122,3 +122,53 @@ The official CLI already filters by bbox, and the analysis is 47 thousand rows: 
 ## Resumo em português
 
 Spike da issue #55: mede a cobertura e a qualidade dos sítios do tema `places` da Overture na caixa de Braga. Tudo corre em Docker (instalação com rede e hashes, descarga só da caixa com teto de 200 MB, análise sem rede, pasta do código sempre só de leitura). O script escreve dois relatórios em `data/places/reports/`: `REPORT.md` (público, só números agregados, fontes como letras A, B, C...) e `report.local.md` (git ignora: nomes dos datasets, licenças, amostras de nomes, as categorias de origem que ficaram em "outros"); depois copias os dois para `infra/places/`. Alojamentos de pessoas singulares (arrendamento de férias e alojamento privado) ficam de fora por defeito e os relatórios dizem quantos. Antes de cada commit corre o passo 7 (verifica que nenhum nome de fornecedor está em ficheiros versionados) e no fim apaga os dados em bruto (passo 8), porque têm telefones, sites e moradas.
+
+---
+
+## Issue #59: the file of real places (`build_places_file.py`)
+
+Turns the same download (`data/places/out/place.parquet`, steps 1 and 3 above, **only `-t place`**) into the NDJSON file that `backend/cmd/places-import` (#58) loads. The data stays in `data/places/` (git-ignored). Plan: `docs/plans/59-places-dedupe.md`.
+
+| File | What | In git |
+|---|---|---|
+| `build_places_file.py` | filters, counts what the importer would refuse, joins duplicates, writes the file | yes |
+| `test_build_places_file.py` | tests with made-up data (the same venv command as the spike tests) | yes |
+| `data/places/places.real.ndjson` | the output | **no** |
+| `data/places/build/merges.local.txt` | a sample of the joins **with names**, to eyeball them | **no** |
+
+**Rules** (all enforced by tests): confidence at least 0.7 (0.5 for nature); the category comes from `backend/internal/places/category_map.txt`, the single source (#57), and only the six categories are written; private lodging is left out (ADR 0008); no phone, website or address is read or written (the importer has no field for them); the same input gives the same bytes (rows sorted by id, fixed key order, no dates), so a second import reports `inserted: 0`.
+
+**Status:** the data almost never says `open` (it is absent in about 99% of the records; only the closed ones are marked). Closed records are left out and **an absent status is written as `open`**, because the importer accepts nothing else. The report shows how many written places have no status (`written_status_absent_as_open`).
+
+**Duplicates** (same category only; when in doubt it does not join): the same normalised name within 50 m, or an almost equal name (similarity at least 0.92) within 25 m with the same primary label, at least 8 characters and the same numbers. No chaining: places are ordered by confidence, then number of sources, then id; each free place becomes a survivor and takes only the places that satisfy the rule **against it**, never against a place it already took. The sources of the group are united (survivor first, at most 8; the cut ones are counted). The same name within 50 m in **different** categories is not joined, only counted (`cross_category_pairs`, `cross_category_places`).
+
+**Invalid values:** nothing is dropped silently. A value the importer would refuse (a source `dataset`, `id` or `license`, or the id of the place) is counted by field and reason (`empty`, `too_long`, or the code points of the offending characters, never the value). A place with no valid source is not written and is counted (`left_out:no_valid_source`). If more than 1% of the candidates are affected the script stops with exit code 3 and writes no file.
+
+```powershell
+$py = 'python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7'
+New-Item -ItemType Directory -Force data/places/build | Out-Null
+
+# 1. build the file (no network, code and data read-only, only data/places/build is writable)
+docker run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 --network none --tmpfs /tmp --memory 2g --memory-swap 2g --pids-limit 64 -v "${PWD}\data\places\venv:/venv:ro" -v "${PWD}\data\places\out:/data:ro" -v "${PWD}\infra\places:/spike:ro" -v "${PWD}\backend\internal\places\category_map.txt:/map/category_map.txt:ro" -v "${PWD}\data\places\build:/build" $py timeout 900 /venv/bin/python -I /spike/build_places_file.py --data /data --category-map /map/category_map.txt --out /build/places.real.ndjson --merges-out /build/merges.local.txt
+if ($LASTEXITCODE -ne 0) { throw "the script stopped or failed: no file was written, read the counts above" }
+Copy-Item data/places/build/places.real.ndjson data/places/places.real.ndjson
+
+# 2. it must be outside git (this prints the rule that ignores it)
+git check-ignore -v data/places/places.real.ndjson
+
+# 3. tests of the script (the whole repo is mounted read-only: the tests read the Go files to compare the contract)
+docker run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 --network none --tmpfs /tmp -v "${PWD}\data\places\venv:/venv:ro" -v "${PWD}:/repo:ro" $py /venv/bin/python -B -m unittest discover -s /repo/infra/places
+
+# 4. dry run of the importer on the file (nothing is written); $GO and @M are defined in backend/README.md, "Windows with Smart App Control"
+docker run --rm --init -v "${PWD}\data\places:/in:ro" @M $GO sh -c "go build -o /tmp/pi ./cmd/places-import && exec /tmp/pi -file /in/places.real.ndjson -dry-run"
+```
+
+The real import and the removal of the `[dev]` rows are in `backend/README.md` ("Importing places"); use `-file /in/places.real.ndjson`.
+
+**Not counted by the script** (only the importer dry-run shows them): a name over 200 characters, a hierarchy over 16 labels and a name that starts with `[dev] `. `cross_category_pairs` counts pairs of places, so three places of one category next to one of another make 3 pairs; `cross_category_places` is the number of places involved. `source_key` is the first valid source of the place that survives: if a later release reorders the sources, the key can change and the place would be imported as a new row.
+
+**Known risk, accepted:** the name of a business can be the name of a person (a sole trader). That cannot be detected automatically. Private lodging, where the host is always a person, is left out (ADR 0008); for the rest the name is public business information. Re-check this if the catalogue ever shows more than name and point.
+
+### Resumo em português
+
+O `build_places_file.py` transforma a descarga do spike (só o tema `place`) no ficheiro NDJSON que o importador da #58 lê. Fica em `data/places/` (fora do git). Filtra por confiança (0,7; 0,5 em Natureza), usa só as seis categorias do `category_map.txt` e deixa de fora o alojamento de particulares. Junta duplicados da mesma categoria (mesmo nome a 50 m ou nome quase igual a 25 m, sem encadeamento, na dúvida não junta) e conta os pares de categorias diferentes sem os juntar. Os valores que o importador recusaria são contados (nunca se mostram), e acima de 1 % o script pára. O mesmo input dá o mesmo ficheiro, por isso a segunda importação dá `inserted: 0`. Um estado ausente na fonte é escrito como `open` (o importador só aceita esse valor) e o relatório conta quantos são. Risco aceite: o nome de uma empresa pode ser o nome de uma pessoa.
