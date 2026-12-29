@@ -47,3 +47,7 @@ Thumbs.db
 
 # graphify: grafo gerado localmente (ver GUIA-ARRANQUE, secção 4)
 graphify-out/
+
+# Routing (#78): the extract URL and checksums stay local (the .pbf itself is under /data/ and *.osm.pbf above).
+infra/routing/*.local*
+!infra/routing/sources.local.example

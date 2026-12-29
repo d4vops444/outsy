@@ -71,5 +71,70 @@ services:
       retries: 3
       start_period: 10s
 
+  # Routing (ADR 0009, issue #78). Off unless you ask for it: docker compose --profile routing up -d --wait valhalla
+  # The tiles are built once by infra/routing/build-tiles.ps1 into the volume below. Without them this service is
+  # simply not started, and the rest of the stack does not care (see infra/routing/README.md).
+  valhalla:
+    # Tag says the version, the digest pins it (ADR 0009). Not distroless: it is C++ with shared libraries.
+    image: ghcr.io/valhalla/valhalla:3.9.3@sha256:cf618ccafdead96829282acc81a70aa00947c2f28ddcf118f0194acf2fbc7e9d
+    profiles: ["routing"]
+    # The image has no USER (it would run as root); 65534 is "nobody". 4 is the number of worker threads: it is
+    # what the API will allow in parallel (ADR 0009).
+    user: "65534:65534"
+    command: ["valhalla_service", "/config/valhalla.json", "4"]
+    # No "ports:" on purpose: nothing on Windows can reach it. Only the "routing" network can (see below).
+    networks:
+      - routing
+    volumes:
+      # Tiles are read-only here: the build script is the only thing that writes them.
+      - valhalla-tiles:/tiles:ro
+      # The reviewed config, exported by the build script. It holds only paths and limits.
+      - ./routing/valhalla.json:/config/valhalla.json:ro
+    read_only: true
+    # The service keeps its IPC sockets in /tmp and logs to stdout, so 64 MB is plenty.
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    # Measured (ADR 0009): 538 MiB with one request, 1125 MiB with four 60-minute car isochrones at once, no OOM at
+    # 1 GB (most of it is tile pages the kernel can reclaim). 1536m leaves headroom.
+    mem_limit: 1536m
+    # Without this, Docker lets the container use as much swap again, so mem_limit would not be a limit.
+    memswap_limit: 1536m
+    # 4 = the number of worker threads above, and the number of requests the API will let through at once (issue #79).
+    # More gains nothing; fewer stretches parallel requests in proportion. Measured with four 60-minute car isochrones
+    # at once: 1 CPU 4.8 s, 2 CPUs 2.1 s, 4 CPUs 1.1 s each (one request alone takes 0.75 to 0.81 s whatever the limit).
+    cpus: 4
+    pids_limit: 256
+    # "healthy" means the tiles are loaded and readable, not just that the process is up: without tiles /status still
+    # answers 200, but /locate finds no road. The point is the centre of Braga (not personal data); the log keeps
+    # only the request line, never the body.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS -m 3 -H 'Content-Type: application/json'
+          -d '{"locations":[{"lat":41.5503,"lon":-8.427}],"costing":"auto"}'
+          http://127.0.0.1:8002/locate | grep -q correlated_lat
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+# "internal" means no way out: Valhalla cannot reach the internet, and Windows cannot reach it either. Only the
+# services listed in this network can. The API joins it in issue #79; today nothing does, so db and the web
+# dev container cannot reach Valhalla (they are only on "default").
+networks:
+  routing:
+    internal: true
+
 volumes:
   pgdata:
+  # Created by infra/routing/build-tiles.ps1, never by Compose ("external"). Compose only checks that it exists
+  # when the "routing" profile is on. VALHALLA_TILES_VOLUME exists so a test can use another volume.
+  valhalla-tiles:
+    external: true
+    name: ${VALHALLA_TILES_VOLUME:-valhalla-tiles}
