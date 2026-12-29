@@ -100,6 +100,11 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
+            /**
+             * @description The category of the place: Comer, Café, Natureza, Cultura, Dormir, Fazer. Always one of the six; never absent.
+             * @enum {string}
+             */
+            category: "eat" | "cafe" | "nature" | "culture" | "stay" | "do";
             /** Format: double */
             lat: number;
             /** Format: double */
@@ -217,6 +222,7 @@ export interface operations {
                      *         {
                      *           "id": 12,
                      *           "name": "Miradouro",
+                     *           "category": "nature",
                      *           "lat": 41.5593,
                      *           "lon": -8.427,
                      *           "distance_m": 1000

@@ -70,7 +70,7 @@ describe('locales', () => {
   })
 
   it('the two languages really differ in the map texts (not an untranslated copy)', () => {
-    for (const key of ['map.noData', 'map.searchArea', 'map.ui.zoomIn', 'map.credits.terrainNote', 'panel.hide', 'places.category.food']) {
+    for (const key of ['map.noData', 'map.searchArea', 'map.ui.zoomIn', 'map.credits.terrainNote', 'panel.hide', 'places.category.eat']) {
       expect(ptLeaves[key], key).not.toBe(enLeaves[key])
     }
   })
@@ -84,10 +84,12 @@ describe('locales', () => {
       'places.loading',
       'places.count',
       'places.retry',
-      'places.category.food',
+      'places.category.eat',
+      'places.category.cafe',
       'places.category.nature',
-      'places.category.lodging',
-      'places.category.other',
+      'places.category.culture',
+      'places.category.stay',
+      'places.category.do',
       'panel.hide',
       'panel.show',
     ]) {

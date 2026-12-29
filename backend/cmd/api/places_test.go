@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/d4vops444/outsy/backend/internal/db"
+	"github.com/d4vops444/outsy/backend/internal/places"
 )
 
 const (
@@ -348,8 +349,8 @@ func TestSearchPlacesResponse(t *testing.T) {
 	t.Parallel()
 	// Not the coordinates of validBody: the privacy check would see them in the response.
 	two := []db.PlacesWithinRadiusRow{
-		{ID: 12, Name: "Alpha", Lat: 41.25, Lon: -8.75, DistanceM: 999.6},
-		{ID: 7, Name: "Beta", Lat: 41.5, Lon: -8.5, DistanceM: 4500.4},
+		{ID: 12, Name: "Alpha", Category: "eat", Lat: 41.25, Lon: -8.75, DistanceM: 999.6},
+		{ID: 7, Name: "Beta", Category: "do", Lat: 41.5, Lon: -8.5, DistanceM: 4500.4},
 	}
 	tests := []struct {
 		name string
@@ -360,8 +361,8 @@ func TestSearchPlacesResponse(t *testing.T) {
 		{"empty slice", []db.PlacesWithinRadiusRow{}, `{"places":[]}`},
 		{
 			"fields, order and distance rounded to the metre", two,
-			`{"places":[{"id":12,"name":"Alpha","lat":41.25,"lon":-8.75,"distance_m":1000},` +
-				`{"id":7,"name":"Beta","lat":41.5,"lon":-8.5,"distance_m":4500}]}`,
+			`{"places":[{"id":12,"name":"Alpha","category":"eat","lat":41.25,"lon":-8.75,"distance_m":1000},` +
+				`{"id":7,"name":"Beta","category":"do","lat":41.5,"lon":-8.5,"distance_m":4500}]}`,
 		},
 	}
 	for _, tt := range tests {
@@ -539,6 +540,24 @@ func TestSearchPlacesMethod(t *testing.T) {
 				if strings.Contains(got.log, leak) {
 					t.Errorf("log contains %q: %s", leak, got.log)
 				}
+			}
+		})
+	}
+}
+
+// Each of the six categories reaches the response as the slug the database holds.
+func TestSearchPlacesCategories(t *testing.T) {
+	t.Parallel()
+	for _, c := range places.Categories() {
+		t.Run(string(c), func(t *testing.T) {
+			t.Parallel()
+			rows := []db.PlacesWithinRadiusRow{{ID: 1, Name: "Alpha", Category: string(c), Lat: 41.25, Lon: -8.75, DistanceM: 10}}
+
+			got := search(&fakeSearcher{rows: rows}, post(validBody, "application/json"))
+
+			want := `{"places":[{"id":1,"name":"Alpha","category":"` + string(c) + `","lat":41.25,"lon":-8.75,"distance_m":10}]}`
+			if got.res.StatusCode != http.StatusOK || got.body != want {
+				t.Errorf("response = %d %s, want 200 %s", got.res.StatusCode, got.body, want)
 			}
 		})
 	}

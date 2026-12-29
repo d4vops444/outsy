@@ -120,7 +120,7 @@ func TestPlacesWithinRadius(t *testing.T) {
 			lon, lat float64
 		}{{"tie-z", -8.4270, 41.5693}, {"1km-north", -8.4270, 41.5593}, {"tie-a", -8.4270, 41.5693}} {
 			if _, err := tx.Exec(context.Background(),
-				"INSERT INTO places (name, geom) VALUES ($1, ST_Point($2::float8, $3::float8, 4326))",
+				"INSERT INTO places (name, geom, category_slug) VALUES ($1, ST_Point($2::float8, $3::float8, 4326), 'eat')",
 				p.name, p.lon, p.lat); err != nil {
 				t.Fatal(err)
 			}
@@ -144,8 +144,8 @@ func TestPlacesWithinRadius(t *testing.T) {
 	t.Run("many equal distances and a small limit keep the lowest ids in order", func(t *testing.T) {
 		tx := dbtest.Tx(t, pool)
 		if _, err := tx.Exec(context.Background(),
-			`INSERT INTO places (name, geom)
-			 SELECT 't' || g, ST_Point($1::float8, $2::float8, 4326) FROM generate_series(1, 60) g`,
+			`INSERT INTO places (name, geom, category_slug)
+			 SELECT 't' || g, ST_Point($1::float8, $2::float8, 4326), 'eat' FROM generate_series(1, 60) g`,
 			centerLon, centerLat+0.01); err != nil {
 			t.Fatal(err)
 		}
@@ -180,8 +180,8 @@ func TestPlacesNearResultLimits(t *testing.T) {
 			// 60 places in a line east of the centre, all within about 500 m, inserted from the
 			// farthest (g60) to the nearest (g1): ids rise as the distance falls.
 			if _, err := tx.Exec(context.Background(),
-				`INSERT INTO places (name, geom)
-				 SELECT 'g' || g, ST_Point($1::float8 + g * 0.0001, $2::float8, 4326) FROM generate_series(60, 1, -1) g`,
+				`INSERT INTO places (name, geom, category_slug)
+				 SELECT 'g' || g, ST_Point($1::float8 + g * 0.0001, $2::float8, 4326), 'eat' FROM generate_series(60, 1, -1) g`,
 				centerLon, centerLat); err != nil {
 				t.Fatal(err)
 			}
@@ -254,7 +254,7 @@ func TestPlacesTableConstraints(t *testing.T) {
 			tx := dbtest.Tx(t, pool)
 
 			_, err := tx.Exec(context.Background(),
-				"INSERT INTO places (name, geom) VALUES ($1, "+tt.geom+")", tt.placeNm)
+				"INSERT INTO places (name, geom, category_slug) VALUES ($1, "+tt.geom+", 'eat')", tt.placeNm)
 
 			if tt.wantCode == "" {
 				if err != nil {
@@ -302,8 +302,8 @@ func TestPlacesProvenanceConstraints(t *testing.T) {
 		wantCode   string // SQLSTATE; empty means the insert must work
 		constraint string
 	}{
-		{"only name and geom, like the [dev] rows", "", "", "", ""},
-		{"category NULL", "category_slug", "NULL", "", ""},
+		{"only name, geom and category, like the [dev] rows", "", "", "", ""},
+		{"category NULL", "category_slug", "NULL", "23502", ""}, // 00004: a NOT NULL error names no constraint
 		{"category eat", "category_slug", "'eat'", "", ""},
 		{"category cafe", "category_slug", "'cafe'", "", ""},
 		{"category nature", "category_slug", "'nature'", "", ""},
@@ -389,10 +389,15 @@ func TestPlacesProvenanceConstraints(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tx := dbtest.Tx(t, pool)
-			q := "INSERT INTO places (name, geom) VALUES ('x', ST_Point(-8.427, 41.5503, 4326))"
-			if tt.cols != "" {
-				q = "INSERT INTO places (name, geom, " + tt.cols + ") VALUES ('x', ST_Point(-8.427, 41.5503, 4326), " + tt.vals + ")"
+			// category_slug is NOT NULL (00004): every row has one, except in the cases that test it.
+			cols, vals := "category_slug", "'eat'"
+			switch {
+			case tt.cols == "category_slug":
+				vals = tt.vals
+			case tt.cols != "":
+				cols, vals = cols+", "+tt.cols, vals+", "+tt.vals
 			}
+			q := "INSERT INTO places (name, geom, " + cols + ") VALUES ('x', ST_Point(-8.427, 41.5503, 4326), " + vals + ")"
 
 			_, err := tx.Exec(context.Background(), q)
 
@@ -431,10 +436,10 @@ func TestPlacesSourceUnique(t *testing.T) {
 			var err error
 			for _, r := range tt.rows {
 				// A source_key needs the rest of the row (places_source_complete); without it, only the record id.
-				q := "INSERT INTO places (name, geom, source_record_id) VALUES ('x', ST_Point(-8.4, 41.5, 4326), NULLIF($1, ''))"
+				q := "INSERT INTO places (name, geom, category_slug, source_record_id) VALUES ('x', ST_Point(-8.4, 41.5, 4326), 'eat', NULLIF($1, ''))"
 				args := []any{r.record}
 				if r.source != "" {
-					q = "INSERT INTO places (name, geom, source_key, source_record_id, sources, source_label) VALUES ('x', ST_Point(-8.4, 41.5, 4326), $1, $2, " + goodSources + ", 'hotel')"
+					q = "INSERT INTO places (name, geom, category_slug, source_key, source_record_id, sources, source_label) VALUES ('x', ST_Point(-8.4, 41.5, 4326), 'eat', $1, $2, " + goodSources + ", 'hotel')"
 					args = []any{r.source, r.record}
 				}
 				if _, err = tx.Exec(context.Background(), q, args...); err != nil {

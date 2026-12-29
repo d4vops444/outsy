@@ -49,7 +49,7 @@ watch([() => props.selectedId, () => props.visible], async ([id, visible]) => {
 
   <ol v-if="places.length > 0" aria-labelledby="places-title" class="mt-3 divide-y divide-line-dark border-y border-line-dark">
     <li v-for="place in places" :key="place.id">
-      <!-- A card: category icon, name, distance and (when it is not "other") the category. Selecting it centres the map on the place.
+      <!-- A card: category icon, name, distance and the category. Selecting it centres the map on the place.
            The selection is shown with a bar, a heavier weight, the Amber fill and aria-current, never by colour alone. -->
       <button
         :id="`place-${place.id}`"
@@ -73,7 +73,7 @@ watch([() => props.selectedId, () => props.visible], async ([id, visible]) => {
         </svg>
         <span class="min-w-0 flex-1">
           <span class="block break-words">{{ place.name }}</span>
-          <span v-if="categoryOf(place) !== 'other'" class="block text-sm font-normal text-snow-muted group-aria-[current=true]:text-charcoal">{{ t(`places.category.${categoryOf(place)}`) }}</span>
+          <span class="block text-sm font-normal text-snow-muted group-aria-[current=true]:text-charcoal">{{ t(`places.category.${categoryOf(place)}`) }}</span>
         </span>
         <span class="shrink-0 text-sm tabular-nums text-snow-muted group-aria-[current=true]:text-charcoal">{{ formatDistance(place.distance_m, locale) }}</span>
       </button>

@@ -128,7 +128,7 @@ func ids(t *testing.T, where string) []int64 {
 func insertReal(t *testing.T) {
 	t.Helper()
 	if _, err := pool.Exec(context.Background(),
-		"INSERT INTO places (name, geom) VALUES ('real', ST_Point(-8.4, 41.5, 4326))"); err != nil {
+		"INSERT INTO places (name, geom, category_slug) VALUES ('real', ST_Point(-8.4, 41.5, 4326), 'eat')"); err != nil {
 		t.Fatalf("insert real place: %v", err)
 	}
 }
@@ -384,8 +384,8 @@ func TestSeedRefusesARowWithASource(t *testing.T) {
 				t.Fatalf("first seed: %v", err)
 			}
 			if _, err := pool.Exec(context.Background(),
-				`INSERT INTO places (name, geom, source_key, source_record_id, sources, source_label)
-				 VALUES ($1, ST_Point(-8.4, 41.5, 4326), 'src_a', 'r1', '[{"dataset":"dataset_a","id":"r1","license":"c"}]', 'hotel')`,
+				`INSERT INTO places (name, geom, category_slug, source_key, source_record_id, sources, source_label)
+				 VALUES ($1, ST_Point(-8.4, 41.5, 4326), 'eat', 'src_a', 'r1', '[{"dataset":"dataset_a","id":"r1","license":"c"}]', 'hotel')`,
 				tt.rowName); err != nil {
 				t.Fatalf("insert row with a source: %v", err)
 			}

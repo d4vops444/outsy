@@ -335,11 +335,11 @@ export function buildStyle({ basemap, terrain }: StyleOptions): StyleSpecificati
   // Our places: bigger discs (a constant size on screen, 'viewport' pitch scale, so the glyph always fits), one colour and one glyph per category (categories.ts; the feature property `category`).
   // The disc is a circle layer and the glyph a symbol layer on top (images drawn in code by mapView.ts, no sprite file),
   // so a marker is still a coloured disc if a glyph is missing. Colour is never the only cue: the glyph differs too.
-  const category: ExpressionSpecification = ['coalesce', ['get', 'category'], 'other']
+  const category: ExpressionSpecification = ['get', 'category']
   const byCategory = (pick: (c: Category) => string): ExpressionSpecification => {
     const match: unknown[] = ['match', category]
-    for (const c of CATEGORIES.filter((c) => c !== 'other')) match.push(c, pick(c))
-    match.push(pick('other'))
+    for (const c of CATEGORIES) match.push(c, pick(c))
+    match.push(pick(CATEGORIES[0])) // a match needs a fallback; unreachable, the API always sends one of the six
     return match as ExpressionSpecification
   }
   const zoomRadius = (a: number, b: number): ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], 9, a, 16, b]

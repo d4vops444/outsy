@@ -48,6 +48,7 @@ type searchResponse struct {
 type placeResponse struct {
 	ID        int64   `json:"id"`
 	Name      string  `json:"name"`
+	Category  string  `json:"category"` // one of places.Categories(): the column is NOT NULL with a CHECK (00003, 00004)
 	Lat       float64 `json:"lat"`
 	Lon       float64 `json:"lon"`
 	DistanceM int64   `json:"distance_m"`
@@ -102,7 +103,7 @@ func handleSearchPlaces(logger *slog.Logger, places placesSearcher) http.Handler
 		// make, not append to nil: an empty result must be [] and not null.
 		out := searchResponse{Places: make([]placeResponse, len(rows))}
 		for i, p := range rows {
-			out.Places[i] = placeResponse{ID: p.ID, Name: p.Name, Lat: p.Lat, Lon: p.Lon, DistanceM: int64(math.Round(p.DistanceM))}
+			out.Places[i] = placeResponse{ID: p.ID, Name: p.Name, Category: p.Category, Lat: p.Lat, Lon: p.Lon, DistanceM: int64(math.Round(p.DistanceM))}
 		}
 		body, err := json.Marshal(out)
 		if err != nil {

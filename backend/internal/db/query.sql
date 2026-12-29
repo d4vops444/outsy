@@ -9,6 +9,7 @@
 -- ST_Point takes (x, y) = (longitude, latitude).
 SELECT id,
        name,
+       category_slug AS category,
        ST_Y(geom)::float8 AS lat,
        ST_X(geom)::float8 AS lon,
        ST_Distance(geom::geography, ST_Point(@lon::float8, @lat::float8, 4326)::geography)::float8 AS distance_m

@@ -96,6 +96,7 @@ paths:
                 places:
                   - id: 12
                     name: Miradouro
+                    category: nature
                     lat: 41.5593
                     lon: -8.427
                     distance_m: 1000
@@ -211,7 +212,7 @@ components:
             $ref: "#/components/schemas/Place"
     Place:
       type: object
-      required: [id, name, lat, lon, distance_m]
+      required: [id, name, category, lat, lon, distance_m]
       additionalProperties: false
       properties:
         id:
@@ -219,6 +220,12 @@ components:
           format: int64
         name:
           type: string
+        category:
+          type: string
+          enum: [eat, cafe, nature, culture, stay, do]
+          description: >-
+            The category of the place: Comer, Café, Natureza, Cultura, Dormir,
+            Fazer. Always one of the six; never absent.
         lat:
           type: number
           format: double

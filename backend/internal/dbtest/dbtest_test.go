@@ -4,11 +4,13 @@ package dbtest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -112,7 +114,7 @@ func TestMigrationsRoundTrip(t *testing.T) {
 	}
 }
 
-// The seven columns of migration 00003 are there, all nullable, with their constraints.
+// The seven columns of migration 00003 are there, with their constraints. All are nullable, except category_slug (NOT NULL since 00004).
 func TestProvenanceColumnsAndConstraints(t *testing.T) {
 	ctx := context.Background()
 	if _, err := Provider(t, shared.URL).Up(ctx); err != nil {
@@ -141,8 +143,8 @@ func TestProvenanceColumnsAndConstraints(t *testing.T) {
 		t.Errorf("new columns found = %v, want 7", cols)
 	}
 	for name, nullable := range cols {
-		if nullable != "YES" {
-			t.Errorf("column %s is_nullable = %s, want YES", name, nullable)
+		if want := map[bool]string{true: "NO", false: "YES"}[name == "category_slug"]; nullable != want {
+			t.Errorf("column %s is_nullable = %s, want %s", name, nullable, want)
 		}
 	}
 
@@ -158,7 +160,7 @@ func TestProvenanceColumnsAndConstraints(t *testing.T) {
 	}
 }
 
-// A row written before 00003 (the old [dev] seed) survives Up, Down and Up again: the new
+// A row written before 00003 (the old [dev] seed) survives Up to 00003, Down and Up again: the new
 // columns are nullable with no default, and Down only drops what 00003 added.
 func TestMigration00003KeepsExistingRows(t *testing.T) {
 	ctx := context.Background()
@@ -179,7 +181,7 @@ func TestMigration00003KeepsExistingRows(t *testing.T) {
 	}
 
 	for step := 1; step <= 2; step++ {
-		if _, err := p.Up(ctx); err != nil {
+		if _, err := p.UpTo(ctx, 3); err != nil { // not 00004: the row has no category
 			t.Fatalf("Up (round %d) with a row in the table: %v", step, err)
 		}
 		var n int
@@ -194,5 +196,41 @@ func TestMigration00003KeepsExistingRows(t *testing.T) {
 		if err := pool.QueryRow(ctx, "SELECT count(*) FROM places WHERE name = 'kept'").Scan(&n); err != nil || n != 1 {
 			t.Fatalf("after Down (round %d): kept rows = %d, %v, want 1", step, n, err)
 		}
+	}
+}
+
+// 00004 refuses a place without a category; its Down takes the rule away again and keeps the rows.
+func TestMigration00004CategoryNotNull(t *testing.T) {
+	ctx := context.Background()
+	p := Provider(t, shared.URL)
+	pool := newPool(t)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, "DELETE FROM places WHERE name IN ('kept', 'no category')")
+		if _, err := p.Up(ctx); err != nil {
+			t.Errorf("cleanup Up: %v", err)
+		}
+	})
+	const insert = "INSERT INTO places (name, geom, category_slug) VALUES ($1, ST_Point(-8.4, 41.5, 4326), $2)"
+
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	var pgErr *pgconn.PgError
+	if _, err := pool.Exec(ctx, insert, "no category", nil); !errors.As(err, &pgErr) || pgErr.Code != "23502" {
+		t.Errorf("insert without a category: error = %v, want SQLSTATE 23502 (not_null_violation)", err)
+	}
+	if _, err := pool.Exec(ctx, insert, "kept", "eat"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.DownTo(ctx, 3); err != nil {
+		t.Fatalf("DownTo(3): %v", err)
+	}
+	if _, err := pool.Exec(ctx, insert, "no category", nil); err != nil {
+		t.Errorf("insert without a category after Down: %v, want none", err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM places WHERE name = 'kept' AND category_slug = 'eat'").Scan(&n); err != nil || n != 1 {
+		t.Errorf("after Down: kept rows = %d, %v, want 1", n, err)
 	}
 }
