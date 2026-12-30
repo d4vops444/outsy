@@ -1,6 +1,6 @@
 # Routing (Valhalla)
 
-Reachable areas ("where can I get in 15, 30 and 60 minutes") are computed by [Valhalla](https://github.com/valhalla/valhalla), self-hosted, from OpenStreetMap roads. The reasons, the licence notes and the measurements are in [ADR 0009](../../docs/adr/0009-rotas-e-isocronas-com-valhalla.md). The `POST /reachable` endpoint that uses it is issue #79; this folder is only the data and the service.
+Reachable areas ("where can I get in 15, 30 and 60 minutes") are computed by [Valhalla](https://github.com/valhalla/valhalla), self-hosted, from OpenStreetMap roads. The reasons, the licence notes and the measurements are in [ADR 0009](../../docs/adr/0009-rotas-e-isocronas-com-valhalla.md). The `POST /reachable` endpoint that uses it is in the API (issue #79, [`backend/README.md`](../../backend/README.md)); this folder is only the data and the service.
 
 **It is optional.** `up -d --build --wait` (see [`infra/README.md`](../README.md)) never starts it and never needs the tiles. Valhalla only runs when you ask for the `routing` profile.
 
@@ -62,7 +62,7 @@ docker compose -f infra/docker-compose.yml --profile routing exec valhalla curl 
 
 ## What to know
 
-- **Who can reach it.** Only containers on the `routing` network (`outsy_routing`). It is `internal`: Valhalla has no way out to the internet, and no port is published. Today nothing is attached to it; the API joins it in #79. `db` and the web dev container are only on `outsy_default`, so they cannot reach Valhalla.
+- **Who can reach it.** Only containers on the `routing` network (`outsy_routing`). It is `internal`: Valhalla has no way out to the internet, and no port is published. Only the API (since #79, with `VALHALLA_URL=http://valhalla:8002`) and Valhalla are attached to it. `db` and the web dev container are only on `outsy_default`, so they cannot reach Valhalla.
 - **The volume belongs to the build script, not to Compose** (`external: true`). `down` never deletes it, and `down -v` does not either. If it does not exist, Compose only complains when you ask for the `routing` profile.
 - **Logs have no coordinates.** Valhalla logs the request line (`POST /isochrone`), the status and the size, never the body. That is why every request to it is a `POST`: a `GET` with the query in the URL would put the coordinates in the log. **There is no log-level setting to pin** (in 3.9.3 a `logging.level` key is silently ignored, even a made-up value), so what it logs can change with the image. **After every image bump, run `.\infra\routing\check-logs.ps1`** (service running): it sends requests with unmistakable coordinates and fails if any shows up in the log, or if it saw fewer than 5 request lines (then it looked in the wrong place and proves nothing).
 - **Stopping takes about 3.5 s and ends with exit code 137** (Valhalla ends its own workers with SIGKILL). It is read-only, so nothing is lost. Do not read it as a crash.

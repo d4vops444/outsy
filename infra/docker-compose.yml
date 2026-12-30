@@ -40,11 +40,24 @@ services:
       API_ADDR: 0.0.0.0:8080
       LOG_FORMAT: json
       DATABASE_URL: postgres://${POSTGRES_USER:-outsy}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env (copy infra/.env.example)}@db:5432/${POSTGRES_DB:-outsy}?sslmode=disable
+      # Where /reachable finds Valhalla (issue #79). No depends_on on purpose: Valhalla is optional (profile "routing"),
+      # and without it only /reachable answers 503; the rest of the API works.
+      VALHALLA_URL: http://valhalla:8002
     ports:
       - "127.0.0.1:8080:8080"
+    # "default" has to be listed again: naming any network turns the implicit one off, and the API needs it for the db.
+    networks:
+      - default
+      - routing
     depends_on:
       db:
         condition: service_healthy
+    # The default log driver has no limit, and anyone can make /reachable write a line per request.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     # The user (65532) comes from the Dockerfile. The API writes nothing to disk, so no tmpfs.
     read_only: true
     cap_drop:
@@ -125,8 +138,8 @@ services:
       start_period: 20s
 
 # "internal" means no way out: Valhalla cannot reach the internet, and Windows cannot reach it either. Only the
-# services listed in this network can. The API joins it in issue #79; today nothing does, so db and the web
-# dev container cannot reach Valhalla (they are only on "default").
+# services listed in this network can: the API (issue #79) and Valhalla. The db and the web dev container
+# cannot reach Valhalla (they are only on "default"); the web only reaches it through the API.
 networks:
   routing:
     internal: true

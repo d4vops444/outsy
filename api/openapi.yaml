@@ -13,6 +13,8 @@ tags:
     description: Operational endpoints (health checks), not used by the web app.
   - name: places
     description: Places (the public catalogue), searched around a point.
+  - name: routing
+    description: Areas reachable from a point, computed by the routing engine (ADR 0009).
 paths:
   /healthz:
     get:
@@ -154,8 +156,176 @@ paths:
               example:
                 code: internal
                 message: Internal error.
+  /reachable:
+    post:
+      operationId: getReachable
+      summary: Areas reachable from a point in 15, 30 and 60 minutes
+      description: >-
+        Returns the areas that can be reached from the point by car or on foot
+        in 15, 30 and 60 minutes, as GeoJSON MultiPolygons (coordinates are
+        `[lon, lat]`, rounded to 5 decimals). The minutes are fixed by the
+        server: the request cannot choose them. The point is rounded once to 4
+        decimals (about 11 m) and that is the only value the server uses; it
+        must be in the north of Portugal and close to a road (car, up to 500
+        m) or a path (walk, up to 200 m). As in `/places/search`, the point
+        goes in the body, is never stored or logged, and the response repeats
+        neither it nor the road it snapped to. The body must be at most 1 KiB
+        and `Content-Type` must be `application/json`. Responses are never
+        cached. At most 4 requests are computed at once and each has a time
+        limit; the others get a 503, as when the routing engine is down. The
+        rest of the API is not affected.
+      tags: [routing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReachableRequest"
+            example:
+              lat: 41.5503
+              lon: -8.427
+              mode: walk
+      responses:
+        "200":
+          description: The three areas, ordered by `minutes` (15, 30, 60). Each one is, in principle, inside the next (the outlines are simplified one by one, so an edge can be off by up to about 100 m).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReachableResponse"
+        "400":
+          description: >-
+            The body does not have the right shape: invalid JSON, empty, data
+            after the object, unknown field (for example `minutes`), wrong
+            type, or a required field (`lat`, `lon`, `mode`) missing or null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: invalid_body
+                message: The request body is not valid.
+        "413":
+          description: The body is larger than 1 KiB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: body_too_large
+                message: The request body is too large.
+        "415":
+          description: '`Content-Type` is missing or is not `application/json` (a `charset` is accepted).'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: unsupported_media_type
+                message: The request must have Content-Type application/json.
+        "422":
+          description: >-
+            The body has the right shape but a value is not acceptable:
+            `invalid_coordinates` (outside the north of Portugal, checked after
+            rounding), `invalid_mode` (not `car` or `walk`) or `no_road_nearby`
+            (no road or path close enough to the point, for example at sea).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: no_road_nearby
+                message: There is no road near this point.
+        "503":
+          description: >-
+            The routing engine is not available: not configured, down, too
+            slow, answering something unexpected, or already computing 4
+            requests. Try again later.
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: routing_unavailable
+                message: Routes are not available right now.
+        "500":
+          description: Internal error (panic). The body carries no detail.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: internal
+                message: Internal error.
 components:
   schemas:
+    ReachableRequest:
+      type: object
+      required: [lat, lon, mode]
+      additionalProperties: false
+      properties:
+        lat:
+          type: number
+          format: double
+          minimum: 40.75
+          maximum: 42.2
+          description: Latitude. The accepted area is the north of Portugal (a default box, to be confirmed).
+        lon:
+          type: number
+          format: double
+          minimum: -8.95
+          maximum: -6.1
+        mode:
+          type: string
+          enum: [car, walk]
+    ReachableResponse:
+      type: object
+      required: [areas]
+      additionalProperties: false
+      properties:
+        areas:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/ReachableArea"
+    ReachableArea:
+      type: object
+      required: [minutes, geometry]
+      additionalProperties: false
+      properties:
+        minutes:
+          type: integer
+          enum: [15, 30, 60]
+        geometry:
+          $ref: "#/components/schemas/MultiPolygon"
+    MultiPolygon:
+      type: object
+      description: A GeoJSON MultiPolygon (RFC 7946). The first ring of each polygon is the outer one, the rest are holes.
+      required: [type, coordinates]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [MultiPolygon]
+        coordinates:
+          type: array
+          items:
+            type: array
+            items:
+              type: array
+              minItems: 4
+              items:
+                type: array
+                minItems: 2
+                maxItems: 2
+                items:
+                  type: number
+                  format: double
     HealthStatus:
       type: object
       required: [status]
@@ -250,6 +420,9 @@ components:
             - invalid_coordinates
             - invalid_radius
             - invalid_limit
+            - invalid_mode
+            - no_road_nearby
+            - routing_unavailable
             - internal
           description: Stable identifier; the web translates it.
         message:

@@ -83,6 +83,9 @@ describe('usePlacesSearch', () => {
     [422, 'invalid_coordinates'],
     [422, 'invalid_radius'],
     [422, 'invalid_limit'],
+    [422, 'invalid_mode'],
+    [422, 'no_road_nearby'],
+    [503, 'routing_unavailable'],
     [500, 'internal'],
   ])('%s with code %s -> errors.%s, and the server message is never kept', async (status, code) => {
     const { fetch } = fake(() => json(status, { code, message: 'SERVER TEXT 41.5503' }))

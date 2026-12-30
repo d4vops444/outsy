@@ -119,20 +119,29 @@ func handleSearchPlaces(logger *slog.Logger, places placesSearcher) http.Handler
 // error code for a body that is not acceptable, or "".
 func decodeSearchRequest(w http.ResponseWriter, r *http.Request) (searchRequest, string) {
 	var req searchRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		return req, bodyErrorCode(err)
-	}
-	// Anything but the end after the object is an error: a second value, or garbage.
-	// Spaces and the new line that curl sends are not.
-	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return req, bodyErrorCode(err)
+	if code := decodeStrict(w, r, &req); code != "" {
+		return req, code
 	}
 	if req.Lat == nil || req.Lon == nil || req.RadiusM == nil {
 		return req, codeInvalidBody
 	}
 	return req, ""
+}
+
+// decodeStrict reads one JSON object of at most maxBodyBytes into dst, refusing unknown
+// fields and anything after the object. It returns the error code, or "".
+func decodeStrict(w http.ResponseWriter, r *http.Request, dst any) string {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return bodyErrorCode(err)
+	}
+	// Anything but the end after the object is an error: a second value, or garbage.
+	// Spaces and the new line that curl sends are not.
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return bodyErrorCode(err)
+	}
+	return ""
 }
 
 // bodyErrorCode only picks a code from the error: the text of a decoder error repeats

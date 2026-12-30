@@ -61,7 +61,7 @@
     "service_defaults": {
       "radius": 0,
       "minimum_reachability": 50,
-      "search_cutoff": 35000,
+      "search_cutoff": 1000,
       "node_snap_tolerance": 5,
       "street_side_tolerance": 5,
       "street_side_max_distance": 1000,
@@ -290,7 +290,7 @@
       "max_time_contour": 60,
       "max_distance": 25000.0,
       "max_locations": 1,
-      "max_distance_contour": 200
+      "max_distance_contour": 0
     },
     "trace": {
       "max_distance": 200000.0,

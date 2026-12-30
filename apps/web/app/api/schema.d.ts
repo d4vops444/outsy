@@ -64,10 +64,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reachable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Areas reachable from a point in 15, 30 and 60 minutes
+         * @description Returns the areas that can be reached from the point by car or on foot in 15, 30 and 60 minutes, as GeoJSON MultiPolygons (coordinates are `[lon, lat]`, rounded to 5 decimals). The minutes are fixed by the server: the request cannot choose them. The point is rounded once to 4 decimals (about 11 m) and that is the only value the server uses; it must be in the north of Portugal and close to a road (car, up to 500 m) or a path (walk, up to 200 m). As in `/places/search`, the point goes in the body, is never stored or logged, and the response repeats neither it nor the road it snapped to. The body must be at most 1 KiB and `Content-Type` must be `application/json`. Responses are never cached. At most 4 requests are computed at once and each has a time limit; the others get a 503, as when the routing engine is down. The rest of the API is not affected.
+         */
+        post: operations["getReachable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ReachableRequest: {
+            /**
+             * Format: double
+             * @description Latitude. The accepted area is the north of Portugal (a default box, to be confirmed).
+             */
+            lat: number;
+            /** Format: double */
+            lon: number;
+            /** @enum {string} */
+            mode: "car" | "walk";
+        };
+        ReachableResponse: {
+            areas: components["schemas"]["ReachableArea"][];
+        };
+        ReachableArea: {
+            /** @enum {integer} */
+            minutes: 15 | 30 | 60;
+            geometry: components["schemas"]["MultiPolygon"];
+        };
+        /** @description A GeoJSON MultiPolygon (RFC 7946). The first ring of each polygon is the outer one, the rest are holes. */
+        MultiPolygon: {
+            /** @enum {string} */
+            type: "MultiPolygon";
+            coordinates: number[][][][];
+        };
         HealthStatus: {
             /** @enum {string} */
             status: "ok";
@@ -117,7 +162,7 @@ export interface components {
              * @description Stable identifier; the web translates it.
              * @enum {string}
              */
-            code: "invalid_body" | "body_too_large" | "unsupported_media_type" | "invalid_coordinates" | "invalid_radius" | "invalid_limit" | "internal";
+            code: "invalid_body" | "body_too_large" | "unsupported_media_type" | "invalid_coordinates" | "invalid_radius" | "invalid_limit" | "invalid_mode" | "no_road_nearby" | "routing_unavailable" | "internal";
             /** @description One fixed English sentence per code, for debugging. Never carries values from the request. */
             message: string;
         };
@@ -303,6 +348,129 @@ export interface operations {
                      * @example {
                      *       "code": "internal",
                      *       "message": "Internal error."
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getReachable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "lat": 41.5503,
+                 *       "lon": -8.427,
+                 *       "mode": "walk"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ReachableRequest"];
+            };
+        };
+        responses: {
+            /** @description The three areas, ordered by `minutes` (15, 30, 60). Each one contains the smaller ones. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReachableResponse"];
+                };
+            };
+            /** @description The body does not have the right shape: invalid JSON, empty, data after the object, unknown field (for example `minutes`), wrong type, or a required field (`lat`, `lon`, `mode`) missing or null. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "invalid_body",
+                     *       "message": "The request body is not valid."
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The body is larger than 1 KiB. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "body_too_large",
+                     *       "message": "The request body is too large."
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `Content-Type` is missing or is not `application/json` (a `charset` is accepted). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "unsupported_media_type",
+                     *       "message": "The request must have Content-Type application/json."
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The body has the right shape but a value is not acceptable: `invalid_coordinates` (outside the north of Portugal, checked after rounding), `invalid_mode` (not `car` or `walk`) or `no_road_nearby` (no road or path close enough to the point, for example at sea). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "no_road_nearby",
+                     *       "message": "There is no road near this point."
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal error (panic). The body carries no detail. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "internal",
+                     *       "message": "Internal error."
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The routing engine is not available: not configured, down, too slow, answering something unexpected, or already computing 4 requests. Try again later. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before trying again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "routing_unavailable",
+                     *       "message": "Routes are not available right now."
                      *     }
                      */
                     "application/json": components["schemas"]["Error"];

@@ -53,6 +53,9 @@
     "invalid_coordinates": "That location isn't valid.",
     "invalid_radius": "That distance is outside the allowed range.",
     "invalid_limit": "That number of results isn't valid.",
+    "invalid_mode": "That way of travelling isn't valid.",
+    "no_road_nearby": "There's no road near that spot. Pick a point closer to a road or path.",
+    "routing_unavailable": "Routes aren't available right now. Please try again shortly.",
     "internal": "Something went wrong on our side. Please try again shortly.",
     "generic": "Something went wrong. Please try again.",
     "network": "We couldn't reach the server. Check your connection and try again."

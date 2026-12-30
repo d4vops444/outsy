@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/url"
 	"strconv"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,6 +18,8 @@ type config struct {
 	Addr      string
 	LogLevel  slog.Level
 	LogFormat string // "text" or "json"
+
+	ValhallaURL string // "" when routing is not configured
 
 	// Not exported on purpose: it holds the database password, and encoding/json (so
 	// slog's JSON handler too) follows pointers in exported fields but skips these.
@@ -70,6 +73,18 @@ func loadConfig(getenv func(string) string) (config, error) {
 			pc.ConnConfig.RuntimeParams["statement_timeout"] = defaultStatementTimeout
 		}
 		cfg.pool = pc
+	}
+
+	// Optional: without it /reachable answers 503 and the rest of the API works. Only the address of
+	// Valhalla on the internal network: no credentials, path, query or fragment. The value is not repeated.
+	if v := getenv("VALHALLA_URL"); v != "" {
+		u, err := url.Parse(v)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil ||
+			(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+			errs = append(errs, errors.New("VALHALLA_URL must be http(s)://host[:port] with no credentials, path or query"))
+		} else {
+			cfg.ValhallaURL = u.Scheme + "://" + u.Host // not v: "http://host?" and "http://host/#" pass the checks above
+		}
 	}
 
 	if len(errs) > 0 {
