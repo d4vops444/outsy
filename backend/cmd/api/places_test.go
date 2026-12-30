@@ -40,6 +40,9 @@ var errorMessages = map[string]string{
 	"invalid_coordinates":    "The coordinates are out of range.",
 	"invalid_radius":         "The radius is out of range.",
 	"invalid_limit":          "The limit is out of range.",
+	"invalid_mode":           "The mode must be car or walk.",
+	"no_road_nearby":         "There is no road near this point.",
+	"routing_unavailable":    "Routes are not available right now.",
 	"internal":               "Internal error.",
 }
 

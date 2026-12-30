@@ -5,7 +5,7 @@ Local stack with Docker Compose. Today it starts two services:
 - `db`: PostgreSQL 18 + PostGIS 3.6 (`postgis/postgis`, pinned by digest), on `127.0.0.1:15432`, with data in the named volume `outsy_pgdata`. The image is published for `linux/amd64` only: on Apple Silicon or ARM servers it runs under emulation (slower).
 - `api`: the Go API, built from [`backend/Dockerfile`](../backend/Dockerfile) (image `outsy-api`, never pulled from a registry), on `127.0.0.1:8080`. It starts only after `db` is healthy. It runs as a non-root user with a read-only filesystem, no capabilities and no shell, limited to 256 MB and 256 processes (dev limits, not measured for production). Its healthcheck is the binary itself (`/api -healthcheck`, which calls `/healthz`), so `up --wait` means "the API is alive"; it does not prove the database connection (use `/readyz`, below). Decisions: [ADR 0006](../docs/adr/0006-imagem-e-healthcheck-dos-servicos-go.md).
 
-Valhalla (routing) is a third, **optional** service: it only starts with `--profile routing` and needs tiles you build once. Everything about it is in [`routing/README.md`](routing/README.md). Caddy and map tiles come in later issues.
+Valhalla (routing) is a third, **optional** service: it only starts with `--profile routing` and needs tiles you build once. Everything about it is in [`routing/README.md`](routing/README.md). The API joins its internal `routing` network and calls it for `POST /reachable`; without Valhalla only that endpoint answers 503. Caddy and map tiles come in later issues.
 
 ## First time
 

@@ -99,6 +99,35 @@ func TestLoadConfigInvalid(t *testing.T) {
 	}
 }
 
+func TestLoadConfigValhallaURL(t *testing.T) {
+	t.Parallel()
+	valid := map[string]string{
+		"":                         "", // unset: routing is off
+		"http://valhalla:8002":     "http://valhalla:8002",
+		"http://valhalla:8002/":    "http://valhalla:8002",
+		"http://valhalla:8002?":    "http://valhalla:8002",
+		"https://routing.internal": "https://routing.internal",
+		"http://127.0.0.1:18002":   "http://127.0.0.1:18002",
+	}
+	for in, want := range valid {
+		cfg, err := loadConfig(envFrom(withDB(map[string]string{"VALHALLA_URL": in})))
+		if err != nil || cfg.ValhallaURL != want {
+			t.Errorf("VALHALLA_URL=%q: got %q, %v; want %q", in, cfg.ValhallaURL, err, want)
+		}
+	}
+	for _, in := range []string{
+		"valhalla:8002", "ftp://valhalla", "http://", "http://u:probe-secret@valhalla:8002",
+		"http://valhalla:8002/isochrone", "http://valhalla:8002?x=1", "http://valhalla:8002#f", "http://[::1", "mailto:a@b",
+	} {
+		_, err := loadConfig(envFrom(withDB(map[string]string{"VALHALLA_URL": in})))
+		if err == nil || !strings.Contains(err.Error(), "VALHALLA_URL") {
+			t.Errorf("VALHALLA_URL=%q: error = %v, want one that names VALHALLA_URL", in, err)
+		} else if strings.Contains(err.Error(), "probe-secret") {
+			t.Errorf("error leaks the credentials: %v", err)
+		}
+	}
+}
+
 func TestLoadConfigDatabaseURL(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

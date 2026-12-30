@@ -20,6 +20,9 @@ const KNOWN_CODES: Record<ErrorCode, true> = {
   invalid_coordinates: true,
   invalid_radius: true,
   invalid_limit: true,
+  invalid_mode: true,
+  no_road_nearby: true,
+  routing_unavailable: true,
   internal: true,
 }
 

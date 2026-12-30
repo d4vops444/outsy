@@ -1,8 +1,8 @@
 # 0009. Rotas e isócronas: Valhalla self-hosted, com estradas do OpenStreetMap, só para calcular
 
-- Estado: Proposto
+- Estado: Aceite
 - Data: 2026-12-29
-- Decisor: a aprovar por David Correia
+- Decisor: David Correia
 
 ## Contexto
 
@@ -51,7 +51,7 @@ próprio extrato, sem rede.
 
 **Compose.** Serviço `valhalla` com `profiles: ["routing"]`, para o `up -d --build --wait`
 de hoje não depender de tiles. **Sem porta publicada e numa rede própria, `routing`, com
-`internal: true`**: só os serviços ligados a essa rede o alcançam (a API junta-se no #79), o
+`internal: true`**: só os serviços ligados a essa rede o alcançam (a API, desde o #79), o
 Valhalla não tem saída para a internet, e a `db` e o container de desenvolvimento do web, que só
 estão em `default`, não lhe chegam. `read_only`, `cap_drop: ALL`, `no-new-privileges`, `tmpfs` em
 `/tmp` (64 MB), `init: true`, `pids_limit` 256 (medido: 21 processos), **`cpus: 4`** (igual às 4
@@ -89,8 +89,11 @@ nossa API só regista rota, modo, duração e código de erro.
 **Contrato (resumo; o detalhe é do #79).** `POST /reachable` com `{lat, lon, mode}`, `mode` em
 `car` ou `walk`. Os minutos são sempre 15, 30 e 60: o cliente não os escolhe. Resposta com
 `areas` (um `MultiPolygon` GeoJSON por contorno, já convertido por nós), sem repetir a
-localização. Erros no formato do ADR 0005, com dois códigos novos: `no_road_nearby` (422) e
-`routing_unavailable` (503, também para timeout, resposta grande demais ou estranha).
+localização. Erros no formato do ADR 0005, com **três** códigos novos: `invalid_mode` (422),
+`no_road_nearby` (422) e `routing_unavailable` (503, com `Retry-After`: Valhalla desligado ou não
+configurado, ocupado com 4 pedidos, timeout, resposta grande demais ou estranha). O ponto tem de
+estar na caixa do Norte (`-8.95..-6.10`, `40.75..42.20`; **valor por omissão, a confirmar no #75**),
+verificada **depois** de arredondar.
 **Ponto sem estrada por perto: o critério é a distância do `/locate`.** O Valhalla **liga o
 ponto à estrada mais próxima até 35 km** e devolve 200 com uma área normal calculada a partir
 daí: um ponto a 1 km ou a 5 km da costa deu uma área de 16 × 28 km (15 min de carro), igual à de
@@ -107,12 +110,41 @@ estrada a que se liga, que é um número que se compara:
 | Mar a 50 km | sem estradas |
 
 Regra: a API pergunta ao Valhalla (`/locate`, modo `auto` ou `pedestrian`) e responde
-`no_road_nearby` (422) se não houver estrada ou se a distância passar de um limiar. **Os 500 m
-são provisórios**: estão bem dentro da folga entre 55 m e 900 m, mas são só 11 pontos, todos
-medidos com `auto`. **Calibram-se no #79, com cerca de 20 pontos escolhidos no mapa, para carro e
-também a pé:** o `/locate` com `pedestrian` ainda não foi medido, e a pé 500 m são quase 7 minutos,
-por isso o limiar a pé pode ter de ser mais baixo (e pode passar a ser um por modo). Custa uma
+`no_road_nearby` (422) se não houver estrada ou se a distância passar de um limiar. Custa uma
 chamada a mais, mas o `/locate` é quase instantâneo.
+
+**Calibração feita no #79** (26 pontos reais com tiles reais, `/locate` com `auto` e com
+`pedestrian`; distância em metros, carro / a pé): pontos legítimos (cidades, aldeias, rio,
+albufeira, floresta, parques, Montesinho) ficam entre **0 e 78 m**, e o pior legítimo (Alvão) a
+**283 m** nos dois modos; o mar fica a **869 m ou mais** (ou sem estrada); o planalto do Gerês
+dá 900 e 1821 m de carro, mas **227 e 136 m a pé**; a Peneda dá 1126 m de carro e 351 m a pé.
+Por isso o limiar é **um por modo: 500 m de carro e 200 m a pé**. A pé 500 m deixariam passar o
+planalto do Gerês e deformariam a área de 15 minutos em cerca de 40% (500 m são quase 7 minutos a
+pé). Limites conhecidos: são pontos escolhidos à mão, e um ponto legítimo a pé entre 200 e 283 m
+de um caminho (tipo Alvão) recebe `no_road_nearby`, o que é aceitável: o utilizador escolhe um
+ponto no mapa e pode escolher outro.
+
+**Pedido ao Valhalla (achado B3 do #78, fechado no #79).** Dois caminhos fixos (`/locate` e
+`/isochrone`), sempre `POST` com o corpo montado pela API, sem redirects nem proxy do ambiente. A
+resposta lê-se até 2 MiB e é validada à letra: exatamente os contornos 15, 30 e 60, cada um uma
+vez, `Polygon` ou `MultiPolygon`, coordenadas finitas e dentro do intervalo, anéis de pelo menos 4
+pontos e no máximo 100 000 pontos no total (o real, em Braga de carro, são 2294); qualquer desvio é
+`routing_unavailable`. As áreas saem com 5 casas decimais e `generalize` de 100 m (74 KB em Braga
+de carro). No `valhalla.json`: **`search_cutoff` de 1000 m** (por omissão são 35 km: um ponto sem
+estrada passava a ser calculado a partir de uma estrada distante; 1 km é mais do que os 500 m e
+200 m da API e torna a procura barata) e **`max_distance_contour` de 0** (o `/isochrone` recusa
+contornos por distância, que a API nunca pede; por omissão aceitava até 200 km). O `max_distance`
+das isócronas fica no valor por omissão: medido, não impede os 60 minutos de carro. Barreira de
+**4 pedidos em simultâneo**, sem fila (o quinto recebe 503 já), sobre o `/reachable` inteiro, e
+**timeout de 10 s** para o `/locate` e o `/isochrone` juntos (0,8 s sozinho e 2,6 s com 4 ao mesmo
+tempo num dia lento: folga de 4 vezes; abaixo dos 15 s do `WriteTimeout`). O Valhalla **não cancela o cálculo**
+quando quem pediu desiste, por isso a barreira não pode libertar o lugar quando a API desiste:
+a chamada ao Valhalla não depende de o browser ficar ligado (`context.WithoutCancel`, só o timeout
+a limita), o lugar é libertado quando o cálculo acaba (e **antes** de escrever a resposta, para um
+cliente lento não o prender), e **depois de um timeout o lugar fica ocupado mais 10 s**, mais do que
+o Valhalla ainda demora. Continua a haver um limite conhecido: esse tempo
+é uma estimativa, não uma garantia; o `cpus: 4` é o que limita o estrago se o Valhalla ficar
+mais lento do que isso.
 
 **Lugares dentro da área (sábado).** O servidor calcula a área, e o cliente nunca envia um
 polígono. O pedido leva só o ponto de partida, o modo e os minutos (15, 30 ou 60), validados
@@ -124,7 +156,17 @@ antes de criar uma migração** (um índice GiST em `geom`).
 **Cache: opção futura, e não é preciso agora.** A isócrona de 60 min de carro, medida com tiles
 reais, demora 0,67 s (mediana) em Braga e 0,78 s no Porto (máximo 0,90 s), por isso o limite de
 1 segundo não foi passado. Com 4 pedidos em paralelo e 4 threads, cada um demora cerca de 1,0 s:
-é o caso a vigiar. Se um dia fizer falta, será em memória, com chave de 4 casas e modo, TTL curto e
+é o caso a vigiar. **Medições do #79.** Pela API, com a stack normal e 20 pedidos seguidos
+(3 contornos, Braga, carro): mediana **0,786 s**, mínimo 0,733 s, máximo **0,903 s**. Comparação
+direta no Valhalla, 20 pedidos alternados com os valores antigos (`search_cutoff` 35000 e
+`max_distance_contour` 200) e os novos (1000 e 0): mediana 0,795 s contra 0,775 s, máximo 0,896 s
+contra 1,018 s, ou seja, **os dois limites novos não alteram a latência**. Num momento anterior, com
+outras coisas a correr na máquina, o mesmo pedido chegou a 1,0 a 1,5 s (e 2,6 a 2,7 s com 4 ao mesmo
+tempo, 2 s nos primeiros com a cache fria): é a variação a esperar num PC partilhado, e é o que
+justifica o timeout de 10 s. O limite de 1 s da condição acima **passou-se de forma ocasional (um
+máximo de 1,018 s, e nos dias lentos)**; não se pôs cache (decisão do David, a rever com o `within`,
+que pede a mesma área duas vezes), mas fica à vista. Se um dia fizer
+falta, será em memória, com chave de 4 casas e modo, TTL curto e
 poucas entradas (a API tem `mem_limit` de 256 MB), e nunca guarda nada em disco.
 A forma exata do pedido (um campo novo no `/places/search`, ou um endpoint) decide-se na issue
 de sábado.
@@ -164,16 +206,13 @@ de sábado.
 - **Custo por pedido:** o `/reachable` é caro e não tem login. A API não tem limitador de pedidos
   hoje; este endpoint leva um limite de concorrência e um timeout próprios, e o limitador por
   cliente fica para o #30.
-- **O ADR 0005 ganha o status 503** e os dois códigos novos (registados aqui e no `openapi.yaml`).
-- **Fica para o #79** (revisão de segurança do #78, achados M3 e B3):
-  - uma barreira de 4 pedidos em simultâneo, sem fila, sobre o `/reachable` inteiro (o `/locate` incluído), e um
-    timeout que cancele o pedido ao Valhalla (ele não cancela cálculos quando o cliente desiste, e o
-    `timeout_seconds` dele é -1);
-  - rever o `search_cutoff` (35 km por omissão) e o `max_distance_contour` (200 por omissão) depois de medir;
-  - calibrar os 500 m do `no_road_nearby`, para carro e a pé;
-  - a API junta-se à rede `routing`, sem `depends_on` obrigatório do Valhalla, fala só com dois caminhos fixos
-    (`/isochrone` e `/locate`), sem redirects nem proxy, e nunca regista nem devolve o `correlated_lat/lon`
-    do `/locate`.
+- **O ADR 0005 ganha o status 503** e os três códigos novos (`invalid_mode`, `no_road_nearby`,
+  `routing_unavailable`; registados aqui e no `openapi.yaml`).
+- **Feito no #79** (revisão de segurança do #78, achados M3 e B3): a barreira de 4 pedidos e o
+  timeout, o `search_cutoff` e o `max_distance_contour` revistos e medidos, os limiares calibrados
+  (500 m de carro e 200 m a pé), e a API na rede `routing`, sem `depends_on` do Valhalla, com dois
+  caminhos fixos, sem redirects nem proxy, e sem registar nem devolver o `correlated_lat/lon`
+  do `/locate` (teste: nenhuma coordenada no log nem na resposta, em todos os caminhos).
 - **Fica para o #30:** o limitador de pedidos por cliente (bloqueante antes de expor o `/reachable`); a atribuição
   ao OSM junto das áreas, os tiles nunca em artefactos públicos e os termos de uso do site do extrato.
 - **Aceites sem alterar** (revisão do #78): o container de build escreve no `valhalla.json` versionado (B1: é um
@@ -196,7 +235,7 @@ de sábado.
 | Resposta de Braga, 3 contornos, `generalize` 100 | 84 261 bytes, 2294 pontos no contorno de 60 min | medido |
 | Pedidos nos logs (com tiles reais) | 0 ocorrências em 357 linhas | medido |
 | `max_distance` do isócrona | não bloqueia os 60 min | medido |
-| Pontos sem estrada (mar, serra) | ver "Ponto sem estrada por perto" | medido; limiar provisório |
+| Pontos sem estrada (mar, serra) | ver "Ponto sem estrada por perto" | medido (26 pontos); 500 m de carro, 200 m a pé |
 
 O PC onde se mediu tem 8 CPUs, 16 GB de RAM (8 GB para o Docker) e o build corre com 5 GB e 4
 threads. Em produção os números mudam com o hardware.

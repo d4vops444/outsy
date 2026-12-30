@@ -59,7 +59,13 @@ cfg = json.load(open(path))
 cfg["loki"]["actions"] = ["isochrone", "locate", "status"]
 cfg["service_limits"]["isochrone"]["max_contours"] = 3
 cfg["service_limits"]["isochrone"]["max_time_contour"] = 60
-# max_distance (isochrone) is left at the default on purpose: ADR 0009 measures whether it blocks 60 min by car.
+# max_distance (isochrone) is left at the default: measured, it does not block 60 min by car (ADR 0009).
+# By default Valhalla snaps a point to the nearest road up to 35 km away and answers as if it were there. Keep the
+# search to 1 km: more than the API accepts (500 m by car, 200 m on foot, issue #79), so a point farther than that
+# finds no road, and the search for it is cheap. If you raise the API limits, raise this one first.
+cfg["loki"]["service_defaults"]["search_cutoff"] = 1000
+# The API only asks for time contours: refuse distance contours (the default allows up to 200 km).
+cfg["service_limits"]["isochrone"]["max_distance_contour"] = 0
 json.dump(cfg, open(path, "w"), indent=2)
 PY
 

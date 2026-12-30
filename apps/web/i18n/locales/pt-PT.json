@@ -53,6 +53,9 @@
     "invalid_coordinates": "Essa localização não é válida.",
     "invalid_radius": "Essa distância está fora dos limites permitidos.",
     "invalid_limit": "Esse número de resultados não é válido.",
+    "invalid_mode": "Esse modo de deslocação não é válido.",
+    "no_road_nearby": "Não há nenhuma estrada perto desse ponto. Escolhe um ponto mais perto de uma estrada ou caminho.",
+    "routing_unavailable": "Os percursos não estão disponíveis agora. Tenta daqui a pouco.",
     "internal": "Algo correu mal do nosso lado. Tenta daqui a pouco.",
     "generic": "Algo correu mal. Tenta outra vez.",
     "network": "Não conseguimos falar com o servidor. Verifica a ligação e tenta outra vez."

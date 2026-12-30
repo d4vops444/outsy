@@ -4,7 +4,7 @@ Go module `github.com/d4vops444/outsy/backend`. It uses the standard library plu
 
 Three binaries today:
 
-- `cmd/api`: an HTTP API with `GET /healthz` (liveness), `GET /readyz` (readiness: pings the database) and `POST /places/search` (places around a point), structured logs with `log/slog` and graceful shutdown on Ctrl+C or SIGTERM. The contract is [`api/openapi.yaml`](../api/openapi.yaml). `api -healthcheck` is a second mode of the same binary, used as the container healthcheck (see "Container image").
+- `cmd/api`: an HTTP API with `GET /healthz` (liveness), `GET /readyz` (readiness: pings the database), `POST /places/search` (places around a point) and `POST /reachable` (areas reachable in 15, 30 and 60 minutes, needs the optional Valhalla), structured logs with `log/slog` and graceful shutdown on Ctrl+C or SIGTERM. The contract is [`api/openapi.yaml`](../api/openapi.yaml). `api -healthcheck` is a second mode of the same binary, used as the container healthcheck (see "Container image").
 - `cmd/migrate`: applies the SQL migrations of [`db/migrations/`](../db/migrations/) (`up`, `down`, `status`).
 - `cmd/places-import`: loads a file of place records (NDJSON) into `places`, idempotently: see "Importing places".
 
@@ -20,6 +20,7 @@ An empty value counts as unset. Invalid values stop the API before it opens a po
 | `API_ADDR` | `127.0.0.1:8080` | `host:port`, port 0-65535 (`:8080` listens on all interfaces) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` (any case) |
 | `LOG_FORMAT` | `text` | `text`, `json` |
+| `VALHALLA_URL` | none, **optional** | `http(s)://host[:port]` of Valhalla on the internal network (Compose sets `http://valhalla:8002`). No credentials, path or query. Without it `POST /reachable` answers 503 and the rest of the API works |
 | `MIGRATIONS_DIR` | `../db/migrations` | folder with the migrations (`migrate` only; relative to `backend/`) |
 
 `DATABASE_URL` lives in `infra/.env` (copy of [`infra/.env.example`](../infra/.env.example)), next to `POSTGRES_PASSWORD`, with the same password (letters and digits only, because it goes inside a URL, and no quotes). Always pass it with `--env-file infra/.env` and never with `-e DATABASE_URL=...`: the PowerShell history is plain text.
@@ -204,6 +205,37 @@ $U = "http://127.0.0.1:8080/places/search"
 ```
 
 **Privacy.** The point may be where the user is, so it is in no URL, log line, error or metric. The only log line of a request is the access line (`method`, `route`, `status`, `duration`: never the URL, the body or the address). A database failure adds one ERROR line with the `route` and a `kind` (the SQLSTATE, `timeout` or `other`) and nothing else: no error text, because a driver message could hold the query parameters. pgx has no tracer here and none that logs arguments may be added. After any change, check it: send a search and look for the coordinates in the log (`docker logs outsy-api 2>&1 | Select-String -SimpleMatch "41.5503", "-8.427"` must print nothing).
+
+## Reachable areas
+
+`POST /reachable` returns the areas that can be reached from a point in **15, 30 and 60 minutes**, by car or on foot, as GeoJSON MultiPolygons. Contract: [`api/openapi.yaml`](../api/openapi.yaml); decisions: [ADR 0009](../docs/adr/0009-rotas-e-isocronas-com-valhalla.md). It needs Valhalla and its tiles (optional, see [`infra/routing/README.md`](../infra/routing/README.md)).
+
+```json
+{ "lat": 41.5503, "lon": -8.4270, "mode": "walk" }
+```
+
+`lat`, `lon` and `mode` (`car` or `walk`) are required, unknown fields are rejected (the client cannot choose the minutes) and the body can have 1 KiB at most. The point is **rounded once to 4 decimals** and only that value is used; it has to be in the north of Portugal (a default box, to be confirmed in #75). The answer is `{"areas":[{"minutes":15,"geometry":{"type":"MultiPolygon","coordinates":[...]}}, ...]}`, ordered by minutes, with coordinates `[lon, lat]` rounded to 5 decimals. It never repeats the point.
+
+| Status | `code` | When |
+|---|---|---|
+| 400, 413, 415 | `invalid_body`, `body_too_large`, `unsupported_media_type` | as in `/places/search`; also a missing `mode` or an unknown field such as `minutes` |
+| 422 | `invalid_coordinates` | outside the box (checked after rounding) |
+| 422 | `invalid_mode` | not `car` or `walk` |
+| 422 | `no_road_nearby` | Valhalla's `/locate` finds no road (car) or path (walk) within 500 m (car) or 200 m (walk) of the point, for example at sea |
+| 503 | `routing_unavailable` | `VALHALLA_URL` not set, Valhalla down, slow (10 s limit), answering something unexpected or too large (2 MiB), or 4 requests already running. Comes with `Retry-After` |
+
+How it talks to Valhalla: two fixed paths (`/locate`, `/isochrone`), always a `POST` whose body the API builds from numbers, no redirects and no proxy from the environment. Valhalla's answer is checked strictly (exactly the contours 15, 30 and 60, valid coordinates, at most 100 000 points) and anything else is a 503. At most **4 requests run at once** and the fifth gets a 503 straight away (no queue): Valhalla does not stop a computation when the client leaves, so the limit has to be here.
+
+**Privacy.** As in `/places/search`: no coordinate in a URL, log line or error. A failure logs one WARN line with the `route` and a `kind` (for example `busy`, `timeout`, `unreachable`, `status_<code>`, `bad_response`, `too_large`; `not_configured` is only logged at debug level) and nothing else, and the point where Valhalla snaps the start to is used and dropped. The tests send coordinates that cannot be mistaken and look for them in every response and log (`reachable_test.go`); they need no tiles because they use a fake Valhalla (`httptest`).
+
+To try it for real, with the tiles built: `docker compose -f infra/docker-compose.yml --profile routing up -d --build --wait`, then (PowerShell, same quoting as above):
+
+```powershell
+$U = "http://127.0.0.1:8080/reachable"
+'{"lat":41.5503,"lon":-8.4270,"mode":"car"}'  | curl.exe -s -i -X POST -H "Content-Type: application/json" --data-binary '@-' $U      # 200, 3 areas
+'{"lat":41.5,"lon":-8.9,"mode":"car"}'        | curl.exe -s -i -X POST -H "Content-Type: application/json" --data-binary '@-' $U      # 422 no_road_nearby (sea)
+'{"lat":41.5503,"lon":-8.4270,"mode":"bike"}' | curl.exe -s -i -X POST -H "Content-Type: application/json" --data-binary '@-' $U      # 422 invalid_mode
+```
 
 ## Development data
 

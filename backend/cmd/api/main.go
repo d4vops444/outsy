@@ -85,8 +85,14 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 		return fmt.Errorf("listen: %w", err) // the net error already names the address
 	}
 
+	// A nil interface, not a nil *valhallaClient: the handler tests rt == nil.
+	var rt router
+	if cfg.ValhallaURL != "" {
+		rt = newValhallaClient(cfg.ValhallaURL)
+	}
+
 	srv := &http.Server{
-		Handler:           newHandler(logger, routes(logger, pool, db.New(pool))),
+		Handler:           newHandler(logger, routesWithRouting(logger, pool, db.New(pool), rt)),
 		ReadHeaderTimeout: 5 * time.Second, // slowloris
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second, // streaming handlers extend it with http.ResponseController
