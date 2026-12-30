@@ -146,14 +146,76 @@ o Valhalla ainda demora. Continua a haver um limite conhecido: esse tempo
 é uma estimativa, não uma garantia; o `cpus: 4` é o que limita o estrago se o Valhalla ficar
 mais lento do que isso.
 
-**Lugares dentro da área (sábado).** O servidor calcula a área, e o cliente nunca envia um
-polígono. O pedido leva só o ponto de partida, o modo e os minutos (15, 30 ou 60), validados
-como no `/reachable`. O servidor obtém o polígono da mesma função que o `/reachable` e **calcula-o
-em cada pedido, sem cache**. Depois, a query usa o polígono como parâmetro (`ST_Covers`, SQL
-parametrizado). O índice atual é GiST em `(geom::geography)`, por isso a query tem de ser em
-`geography` para o usar. **Se o `EXPLAIN` não mostrar o índice, para-se e pergunta-se ao David
-antes de criar uma migração** (um índice GiST em `geom`).
-**Cache: opção futura, e não é preciso agora.** A isócrona de 60 min de carro, medida com tiles
+**Lugares dentro da área (#83, feito).** O servidor calcula a área, e o cliente nunca envia um
+polígono. O pedido é o `POST /places/search` com um campo opcional `within: {mode, minutes}` (e
+o `lat`/`lon` de sempre como ponto de partida), validado como no `/reachable`. O servidor obtém o
+polígono da mesma função que o `/reachable` (**os mesmos 4 lugares da barreira**) e **calcula-o
+em cada pedido, sem cache**. Depois, a query recebe o polígono como parâmetro (SQL parametrizado).
+**Sem `within` tudo funciona como antes.**
+
+Regras do `within` (contrato em `api/openapi.yaml`):
+- **Ponto:** é o início da área, por isso é arredondado **uma vez** a 4 casas, tem de estar na
+  caixa do Norte e perto de uma estrada (`invalid_coordinates`, `no_road_nearby`), e as distâncias
+  medem-se a partir do ponto arredondado. Sem `within` o ponto continua a usar-se como veio.
+- **Raio:** `radius_m` passa a ser **opcional** com `within`. Se vier, é uma condição a mais
+  (dentro da área **e** dentro do raio). Sem `within` continua obrigatório.
+- **Ordem:** a mesma de sempre, **do mais perto para o mais longe em linha reta** a partir do ponto
+  (e `distance_m` é essa distância). **Não é tempo de viagem:** um lugar pode estar perto em linha
+  reta e longe por estrada. Ordenar por tempo pedia uma matriz de tempos ao Valhalla, e fica fora.
+- **Erros novos:** `invalid_minutes` (422, os minutos não são 15, 30 ou 60), mais `invalid_mode`,
+  `no_road_nearby` e `routing_unavailable` (503) que já existiam. O `/places/search` sem `within`
+  nunca devolve 503 e não depende do Valhalla.
+
+**Desvio da decisão original (geography), medido com os 8931 lugares reais de Braga.** O ADR dizia
+`ST_Covers` em `geography`, para usar o índice `places_geog_gist`. O `EXPLAIN ANALYZE` mostrou que o
+índice **existe e é usado** quando a área é seletiva (carro 15 min, a pé), e que o planner passa a
+Seq Scan quando a área cobre quase tudo (carro 30 e 60 min: 7394 e 8928 dos 8931 lugares), o que é
+correto. **O problema era outro: o custo do `ST_Covers` em `geography` por lugar contra um polígono de
+2294 pontos (cerca de 1,2 ms cada): 0,66 s (carro 15), 4,9 s (carro 30) e 10,5 s (carro 60).** A
+query ficou em duas fases: `geom::geography && polígono::geography` (usa o índice) e `ST_Covers` em
+`geometry` (teste exato, planar). Resultado: **21 ms (carro 15) e 41 ms (carro 60)**, com o índice
+(`Index Scan using places_geog_gist`, também com plano genérico), e **exatamente os mesmos lugares
+que o teste em `geography` nas 6 áreas medidas (carro e a pé, 15, 30 e 60 min: 0 diferenças)**. Não
+foi preciso nenhuma migração. O limite conhecido: o teste exato é planar (retas em lon/lat, não arcos
+do círculo máximo). A diferença cresce com o quadrado do comprimento da aresta: estimada em cerca de
+0,4 m numa aresta de 5 km e 7 m numa de 20 km (por fórmula, não medida), abaixo dos 100 m da
+simplificação do contorno (`generalize` simplifica, por isso as arestas ficam mais longas e não mais
+curtas). Nas 6 áreas medidas não mudou nenhum lugar; não é uma garantia para um lugar a menos de uns
+metros do contorno.
+
+**Quantos lugares há em cada área de Braga** (Sé, 8931 lugares reais; área em km², e parte que cai
+fora da caixa importada `-8.79..-8.07`, `41.28..41.80`):
+
+| Área | Lugares | km² | Fora da zona importada |
+|---|---|---|---|
+| Carro 15 min | 1957 | 308 | 0,0% |
+| Carro 30 min | 7394 | 2014 | 1,6% |
+| Carro 60 min | 8928 | 7299 | **54,2%** |
+| A pé 15 / 30 / 60 min | 573 / 956 / 1307 | 3,5 / 13,3 / 53,6 | 0,0% |
+
+Duas consequências: **a área de 60 min de carro apanha 8928 dos 8931 lugares**, por isso o `within`
+só filtra de verdade a 15 e 30 min e a pé; e **mais de metade (54,2%) da área de 60 min de carro
+não tem lugares porque cai fora da zona importada**, e o utilizador não tem forma de saber que o
+mapa "vazio" ali é falta de dados. A web deve dizê-lo quando mostrar esta área.
+
+**Tempo total do pedido** (20 pedidos seguidos, stack normal, Braga, `limit` 50): `within` de carro
+15, 30 e 60 min demora **0,70, 0,72 e 0,73 s (mediana)**, a pé 30 min **0,035 s**; a pesquisa sem
+`within` demora 0,009 s e o `/reachable` 0,71 s. Ou seja, **o Valhalla é cerca de 97% do tempo** e a
+base de dados 10 a 40 ms.
+**Cache: não feita, com a análise do #83 para decidir.** Números medidos (stack normal, Braga, 20
+pedidos): a parte do Valhalla custa **0,70 s** (carro) e 0,03 s (a pé), a da base de dados 10 a
+40 ms. A chave natural é `(modo, lat, lon)` com o ponto já arredondado a 4 casas, e **uma entrada
+serve os três tempos** (a API pede sempre os contornos 15, 30 e 60), por isso o `/reachable` e o
+`within` de qualquer tempo, a partir do mesmo ponto e modo, partilham a mesma. Com cache, um pedido
+repetido custaria só a parte da base de dados (10 a 40 ms em vez de 0,70 a 0,73 s: menos cerca de
+95%), e **não ocuparia um dos 4 lugares da barreira**. Um fluxo "desenhar a área e depois buscar os
+lugares" faz dois pedidos iguais: sem cache 1,4 s e dois lugares, com cache 0,75 s e um. Custo: uma
+entrada de carro são cerca de 74 KB (a pé 4 KB), por isso 128 entradas ficam abaixo de 10 MB (a API
+tem `mem_limit` de 256 MB e usa cerca de 9 MB em repouso). **Recomendação:** vale a pena uma cache
+pequena em memória (128 entradas, TTL curto, nada em disco, nunca registada em log) **com
+`singleflight`**, para dois pedidos iguais em simultâneo (o `/reachable` e o `within` disparados
+juntos) fazerem um só cálculo. A decisão é do David; o ponto a pesar é que a cache guarda uma
+localização aproximada em memória durante o TTL. Medições anteriores, do Valhalla sozinho: A isócrona de 60 min de carro, medida com tiles
 reais, demora 0,67 s (mediana) em Braga e 0,78 s no Porto (máximo 0,90 s), por isso o limite de
 1 segundo não foi passado. Com 4 pedidos em paralelo e 4 threads, cada um demora cerca de 1,0 s:
 é o caso a vigiar. **Medições do #79.** Pela API, com a stack normal e 20 pedidos seguidos
@@ -168,8 +230,6 @@ máximo de 1,018 s, e nos dias lentos)**; não se pôs cache (decisão do David,
 que pede a mesma área duas vezes), mas fica à vista. Se um dia fizer
 falta, será em memória, com chave de 4 casas e modo, TTL curto e
 poucas entradas (a API tem `mem_limit` de 256 MB), e nunca guarda nada em disco.
-A forma exata do pedido (um campo novo no `/places/search`, ou um endpoint) decide-se na issue
-de sábado.
 
 ## Alternativas consideradas
 

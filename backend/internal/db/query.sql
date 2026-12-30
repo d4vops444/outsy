@@ -18,6 +18,32 @@ WHERE ST_DWithin(geom::geography, ST_Point(@lon::float8, @lat::float8, 4326)::ge
 ORDER BY distance_m, id
 LIMIT @max_results::int;
 
+
+-- name: PlacesWithinArea :many
+-- Places inside a polygon (GeoJSON, built by the API from what Valhalla returned, never sent by a client),
+-- nearest first to (lon, lat) in a straight line, optionally also within radius_m metres. Call it through
+-- PlacesInArea (places.go), which validates the arguments.
+--
+-- Two steps, on purpose (measured on the 8931 real places, ADR 0009): "geom::geography && polygon::geography"
+-- is the prefilter that uses the index places_geog_gist, and ST_Covers on the *geometry* is the exact test.
+-- ST_Covers on geography is about 250 times slower here (10.5 s against 41 ms for the 60 minute area by car)
+-- and returned exactly the same places in all 6 areas measured. The polygon is parsed once, in a
+-- materialized CTE: ST_GeomFromGeoJSON per row would parse it 8931 times.
+WITH a AS MATERIALIZED (SELECT ST_GeomFromGeoJSON(@area::text) AS g)
+SELECT p.id,
+       p.name,
+       p.category_slug AS category,
+       ST_Y(p.geom)::float8 AS lat,
+       ST_X(p.geom)::float8 AS lon,
+       ST_Distance(p.geom::geography, ST_Point(@lon::float8, @lat::float8, 4326)::geography)::float8 AS distance_m
+FROM places p, a
+WHERE p.geom::geography && a.g::geography
+  AND ST_Covers(a.g, p.geom)
+  AND (sqlc.narg(radius_m)::float8 IS NULL
+       OR ST_DWithin(p.geom::geography, ST_Point(@lon::float8, @lat::float8, 4326)::geography, sqlc.narg(radius_m)::float8))
+ORDER BY distance_m, p.id
+LIMIT @max_results::int;
+
 -- name: UpsertPlace :one
 -- One place from a source, keyed by (source_key, source_record_id). ST_Point takes
 -- (x, y) = (longitude, latitude). The importer validates the values (coordinates

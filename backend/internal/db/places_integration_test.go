@@ -797,3 +797,136 @@ func TestUpsertPlacesBatch(t *testing.T) {
 		}
 	})
 }
+
+// geoJSONBox is a Polygon (counter-clockwise, closed) around the given limits.
+func geoJSONBox(minLon, minLat, maxLon, maxLat float64) string {
+	return fmt.Sprintf(`{"type":"Polygon","coordinates":[[[%v,%v],[%v,%v],[%v,%v],[%v,%v],[%v,%v]]]}`,
+		minLon, minLat, maxLon, minLat, maxLon, maxLat, minLon, maxLat, minLon, minLat)
+}
+
+// A box that holds the three nearest places of the seed (1 km north, 4.5 km east, 6 km north of the centre)
+// and neither Porto nor Lisbon.
+var areaAroundCenter = geoJSONBox(centerLon-0.06, centerLat-0.02, centerLon+0.06, centerLat+0.06)
+
+func TestPlacesInArea(t *testing.T) {
+	ctx := context.Background()
+	r5000 := 5000.0
+	tests := []struct {
+		name   string
+		area   string
+		radius *float64
+		limit  int32
+		want   []string
+	}{
+		{"the places inside, nearest first", areaAroundCenter, nil, 0, []string{"1km-north", "4.5km-east", "6km-north"}},
+		{"a radius is one more condition", areaAroundCenter, &r5000, 0, []string{"1km-north", "4.5km-east"}},
+		{"limit", areaAroundCenter, nil, 2, []string{"1km-north", "4.5km-east"}},
+		{"an area with no places is [], not an error", geoJSONBox(-7.0, 40.0, -6.9, 40.1), nil, 0, []string{}},
+		{"a hole leaves a place out", `{"type":"MultiPolygon","coordinates":[[` + holeAround() + `]]}`, nil, 0, []string{"4.5km-east", "6km-north"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tx := dbtest.Tx(t, pool)
+			seed(t, tx)
+
+			got, err := New(tx).PlacesInArea(ctx, tt.area, centerLon, centerLat, tt.radius, tt.limit)
+			if err != nil {
+				t.Fatalf("PlacesInArea() error = %v", err)
+			}
+			if !slices.Equal(names(got), tt.want) {
+				t.Errorf("PlacesInArea() = %v, want %v", names(got), tt.want)
+			}
+		})
+	}
+
+	// ST_Covers includes the boundary: a place exactly on the edge is inside.
+	t.Run("a place on the edge is inside", func(t *testing.T) {
+		tx := dbtest.Tx(t, pool)
+		seed(t, tx)
+		var lat float64
+		if err := tx.QueryRow(ctx, "SELECT ST_Y(geom) FROM places WHERE name = '1km-north'").Scan(&lat); err != nil {
+			t.Fatal(err)
+		}
+		area := geoJSONBox(centerLon-0.01, centerLat-0.01, centerLon+0.01, lat) // its north edge is the place
+
+		got, err := New(tx).PlacesInArea(ctx, area, centerLon, centerLat, nil, 0)
+		if err != nil || !slices.Equal(names(got), []string{"1km-north"}) {
+			t.Errorf("PlacesInArea() = %v, %v, want [1km-north]", names(got), err)
+		}
+	})
+
+	t.Run("the columns are filled and the distance is in metres", func(t *testing.T) {
+		tx := dbtest.Tx(t, pool)
+		seed(t, tx)
+		got, err := New(tx).PlacesInArea(ctx, areaAroundCenter, centerLon, centerLat, nil, 0)
+		if err != nil || len(got) == 0 {
+			t.Fatalf("PlacesInArea() = %v, %v, want rows", got, err)
+		}
+		if g := got[0]; g.ID == 0 || g.Category == "" || g.DistanceM < 900 || g.DistanceM > 1100 {
+			t.Errorf("first row = %+v, want an id, a category and about 1000 m", g)
+		}
+	})
+
+	t.Run("the arguments are checked before the query", func(t *testing.T) {
+		tx := dbtest.Tx(t, pool)
+		zero, huge := 0.0, float64(MaxRadiusM)+1
+		for name, tt := range map[string]struct {
+			area   string
+			lat    float64
+			radius *float64
+			limit  int32
+			want   error
+		}{
+			"empty area":     {"", centerLat, nil, 0, ErrInvalidArea},
+			"radius 0":       {areaAroundCenter, centerLat, &zero, 0, ErrInvalidRadius},
+			"radius too big": {areaAroundCenter, centerLat, &huge, 0, ErrInvalidRadius},
+			"limit too big":  {areaAroundCenter, centerLat, nil, MaxResults + 1, ErrInvalidLimit},
+			"limit negative": {areaAroundCenter, centerLat, nil, -1, ErrInvalidLimit},
+			"latitude 91":    {areaAroundCenter, 91, nil, 0, ErrInvalidCoordinates},
+		} {
+			if _, err := New(tx).PlacesInArea(ctx, tt.area, centerLon, tt.lat, tt.radius, tt.limit); !errors.Is(err, tt.want) {
+				t.Errorf("%s: error = %v, want %v", name, err, tt.want)
+			}
+		}
+	})
+
+	// A GeoJSON that is not one fails in the database; the error must not be mistaken for an empty result.
+	t.Run("a malformed area is an error", func(t *testing.T) {
+		tx := dbtest.Tx(t, pool)
+		if _, err := New(tx).PlacesInArea(ctx, `{"type":"Polygon","coordinates":"x"}`, centerLon, centerLat, nil, 0); err == nil {
+			t.Error("PlacesInArea() error = nil, want an error")
+		}
+	})
+}
+
+// holeAround is a polygon that covers the whole box with a hole where the place 1 km north of the centre is.
+func holeAround() string {
+	outer := `[[` + fmt.Sprintf("%v,%v", centerLon-0.06, centerLat-0.02) + `],[` + fmt.Sprintf("%v,%v", centerLon+0.06, centerLat-0.02) +
+		`],[` + fmt.Sprintf("%v,%v", centerLon+0.06, centerLat+0.06) + `],[` + fmt.Sprintf("%v,%v", centerLon-0.06, centerLat+0.06) +
+		`],[` + fmt.Sprintf("%v,%v", centerLon-0.06, centerLat-0.02) + `]]`
+	// 1 km north is about 0.009 degrees: the hole is 0.004 around it.
+	n := centerLat + 0.009
+	hole := fmt.Sprintf(`[[%v,%v],[%v,%v],[%v,%v],[%v,%v],[%v,%v]]`,
+		centerLon-0.004, n-0.004, centerLon-0.004, n+0.004, centerLon+0.004, n+0.004, centerLon+0.004, n-0.004, centerLon-0.004, n-0.004)
+	return outer + "," + hole
+}
+
+// With seq scans off the planner must pick places_geog_gist for the "&&" prefilter. It only can when the
+// WHERE uses the same expression as the index (geom::geography), which is why the query is written as it is.
+func TestPlacesWithinAreaUsesIndex(t *testing.T) {
+	tx := dbtest.Tx(t, pool)
+	seed(t, tx)
+	ctx := context.Background()
+	if _, err := tx.Exec(ctx, "SET LOCAL enable_seqscan = off"); err != nil {
+		t.Fatal(err)
+	}
+
+	var plan string
+	err := tx.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+placesWithinArea, centerLon, centerLat, 5000.0, int32(20), areaAroundCenter).Scan(&plan)
+	if err != nil {
+		t.Fatalf("EXPLAIN: %v", err)
+	}
+	if !strings.Contains(plan, "places_geog_gist") {
+		t.Errorf("plan does not use places_geog_gist: %s", plan)
+	}
+}

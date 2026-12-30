@@ -56,6 +56,7 @@ export interface paths {
         /**
          * Places within a radius of a point
          * @description Returns the places at most `radius_m` metres from the point, nearest first. The point may be the location of the user, which is why it goes in the body of a POST and never in the URL, so it stays out of access logs, browser history and the Referer header. The server does not store or log it, and the response does not repeat it. Errors are always an `Error` with a fixed message per `code`: none repeats a value from the request. The body must be at most 1 KiB, and `Content-Type` must be `application/json`. Responses are never cached (`Cache-Control: no-store`).
+         *     With `within` the search keeps only the places inside the area reachable from the point by car or on foot in 15, 30 or 60 minutes (the same areas as `POST /reachable`, computed by the server: the client never sends a polygon). Then: the point is the start of the area, so it is rounded once to 4 decimals, it must be in the north of Portugal and close to a road or path (otherwise `invalid_coordinates` or `no_road_nearby`), and the distances are measured from the rounded point; `radius_m` becomes optional and, when given, a place must also be within that radius; the order is still nearest first in a straight line (not by travel time), and `distance_m` is that straight-line distance. Without `within`, nothing changes. It needs the routing engine: when it is not available the answer is a 503, and the search without `within` keeps working.
          */
         post: operations["searchPlaces"];
         delete?: never;
@@ -121,6 +122,7 @@ export interface components {
             /** @enum {string} */
             status: "ok" | "unavailable";
         };
+        /** @description `radius_m` is required, except with `within` (then it is optional). Without `within` the point is used as sent; with it, see `within`. */
         PlacesSearchRequest: {
             /** Format: double */
             lat: number;
@@ -128,15 +130,24 @@ export interface components {
             lon: number;
             /**
              * Format: int32
-             * @description Radius in metres (not km).
+             * @description Radius in metres (not km). Required without `within`. With `within` it is optional and, when given, a place must be inside the area and within this radius of the point.
              */
-            radius_m: number;
+            radius_m?: number;
             /**
              * Format: int32
              * @description Maximum number of places. An explicit 0 is an error, not "the default". null is treated as omitted.
              * @default 20
              */
             limit: number | null;
+            /** @description Keep only the places inside the area reachable from the point. null is treated as omitted. */
+            within?: components["schemas"]["PlacesWithin"] | null;
+        };
+        /** @description The area is computed by the server from the point of the request, with the same rules and the same limits as `POST /reachable`. There is no field for a polygon: the client cannot send one. */
+        PlacesWithin: {
+            /** @enum {string} */
+            mode: "car" | "walk";
+            /** @enum {integer} */
+            minutes: 15 | 30 | 60;
         };
         PlacesSearchResponse: {
             places: components["schemas"]["Place"][];
@@ -162,7 +173,7 @@ export interface components {
              * @description Stable identifier; the web translates it.
              * @enum {string}
              */
-            code: "invalid_body" | "body_too_large" | "unsupported_media_type" | "invalid_coordinates" | "invalid_radius" | "invalid_limit" | "invalid_mode" | "no_road_nearby" | "routing_unavailable" | "internal";
+            code: "invalid_body" | "body_too_large" | "unsupported_media_type" | "invalid_coordinates" | "invalid_radius" | "invalid_limit" | "invalid_mode" | "invalid_minutes" | "no_road_nearby" | "routing_unavailable" | "internal";
             /** @description One fixed English sentence per code, for debugging. Never carries values from the request. */
             message: string;
         };
@@ -323,7 +334,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The body has the right shape but a value is outside its limits: `invalid_coordinates` (`lat` or `lon`), `invalid_radius` or `invalid_limit`. */
+            /** @description The body has the right shape but a value is outside its limits: `invalid_coordinates` (`lat` or `lon`; with `within` also a point outside the north of Portugal, checked after rounding), `invalid_radius`, `invalid_limit`, and only with `within`: `invalid_mode` (not `car` or `walk`), `invalid_minutes` (not 15, 30 or 60) and `no_road_nearby` (no road or path close enough to the point). */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -348,6 +359,23 @@ export interface operations {
                      * @example {
                      *       "code": "internal",
                      *       "message": "Internal error."
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Only with `within`: the routing engine is not available (not configured, down, too slow, answering something unexpected, or already computing 4 requests). Try again later. The search without `within` is not affected. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before trying again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "routing_unavailable",
+                     *       "message": "Routes are not available right now."
                      *     }
                      */
                     "application/json": components["schemas"]["Error"];
