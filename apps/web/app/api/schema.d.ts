@@ -375,7 +375,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The three areas, ordered by `minutes` (15, 30, 60). Each one contains the smaller ones. */
+            /** @description The three areas, ordered by `minutes` (15, 30, 60). Each one is, in principle, inside the next (the outlines are simplified one by one, so an edge can be off by up to about 100 m). */
             200: {
                 headers: {
                     [name: string]: unknown;
