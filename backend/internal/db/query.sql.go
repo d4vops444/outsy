@@ -11,6 +11,82 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const placesWithinArea = `-- name: PlacesWithinArea :many
+WITH a AS MATERIALIZED (SELECT ST_GeomFromGeoJSON($5::text) AS g)
+SELECT p.id,
+       p.name,
+       p.category_slug AS category,
+       ST_Y(p.geom)::float8 AS lat,
+       ST_X(p.geom)::float8 AS lon,
+       ST_Distance(p.geom::geography, ST_Point($1::float8, $2::float8, 4326)::geography)::float8 AS distance_m
+FROM places p, a
+WHERE p.geom::geography && a.g::geography
+  AND ST_Covers(a.g, p.geom)
+  AND ($3::float8 IS NULL
+       OR ST_DWithin(p.geom::geography, ST_Point($1::float8, $2::float8, 4326)::geography, $3::float8))
+ORDER BY distance_m, p.id
+LIMIT $4::int
+`
+
+type PlacesWithinAreaParams struct {
+	Lon        float64
+	Lat        float64
+	RadiusM    pgtype.Float8
+	MaxResults int32
+	Area       string
+}
+
+type PlacesWithinAreaRow struct {
+	ID        int64
+	Name      string
+	Category  string
+	Lat       float64
+	Lon       float64
+	DistanceM float64
+}
+
+// Places inside a polygon (GeoJSON, built by the API from what Valhalla returned, never sent by a client),
+// nearest first to (lon, lat) in a straight line, optionally also within radius_m metres. Call it through
+// PlacesInArea (places.go), which validates the arguments.
+//
+// Two steps, on purpose (measured on the 8931 real places, ADR 0009): "geom::geography && polygon::geography"
+// is the prefilter that uses the index places_geog_gist, and ST_Covers on the *geometry* is the exact test.
+// ST_Covers on geography is about 250 times slower here (10.5 s against 41 ms for the 60 minute area by car)
+// and returned exactly the same places in all 6 areas measured. The polygon is parsed once, in a
+// materialized CTE: ST_GeomFromGeoJSON per row would parse it 8931 times.
+func (q *Queries) PlacesWithinArea(ctx context.Context, arg PlacesWithinAreaParams) ([]PlacesWithinAreaRow, error) {
+	rows, err := q.db.Query(ctx, placesWithinArea,
+		arg.Lon,
+		arg.Lat,
+		arg.RadiusM,
+		arg.MaxResults,
+		arg.Area,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlacesWithinAreaRow
+	for rows.Next() {
+		var i PlacesWithinAreaRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Category,
+			&i.Lat,
+			&i.Lon,
+			&i.DistanceM,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const placesWithinRadius = `-- name: PlacesWithinRadius :many
 SELECT id,
        name,

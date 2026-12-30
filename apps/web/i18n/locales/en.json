@@ -54,6 +54,7 @@
     "invalid_radius": "That distance is outside the allowed range.",
     "invalid_limit": "That number of results isn't valid.",
     "invalid_mode": "That way of travelling isn't valid.",
+    "invalid_minutes": "That travel time isn't valid. Pick 15, 30 or 60 minutes.",
     "no_road_nearby": "There's no road near that spot. Pick a point closer to a road or path.",
     "routing_unavailable": "Routes aren't available right now. Please try again shortly.",
     "internal": "Something went wrong on our side. Please try again shortly.",

@@ -194,6 +194,18 @@ Errors are `{"code":"...","message":"..."}` with one fixed message per code, and
 | 422 | `invalid_coordinates`, `invalid_radius`, `invalid_limit` | well formed, but out of the limits |
 | 500 | `internal` | database error, timeout or panic |
 
+**Places inside a reachable area (`within`).** Add `"within": {"mode": "car" | "walk", "minutes": 15 | 30 | 60}` to keep only the places inside the area reachable from the point in that time (ADR 0009). The server computes the area (the same as `POST /reachable`, sharing its 4 slots); there is no field for a polygon. Without `within` nothing changes.
+
+```json
+{ "lat": 41.5503, "lon": -8.4270, "limit": 20, "within": { "mode": "walk", "minutes": 15 } }
+```
+
+- **The point** is the start of the area: it is rounded once to 4 decimals and must be in the north of Portugal and near a road or path (`invalid_coordinates`, `no_road_nearby`). Distances are measured from the rounded point. Without `within` the point is used as sent.
+- **`radius_m`** becomes optional. If given, a place must be inside the area **and** within that radius. Without `within` it is still required.
+- **Order:** nearest first **in a straight line** from the point, and `distance_m` is that distance. It is not travel time: a place can be close in a straight line and far by road.
+- **Errors:** `invalid_minutes` (422, not 15, 30 or 60) and the ones of `/reachable` (`invalid_mode`, `no_road_nearby`, and `routing_unavailable` 503 with `Retry-After`). A search without `within` never needs Valhalla.
+- **Cost:** about 0.7 s by car and 0.04 s on foot, almost all of it Valhalla; the query takes 10 to 40 ms and uses the index (`geom::geography &&` as the prefilter, `ST_Covers` on `geometry` as the exact test: 250 times faster than `ST_Covers` on `geography`, and the same places; see the ADR).
+
 Try it with the API running (see "API with the database") and the seed loaded (see "Development data"). The JSON goes through a pipe because the quotes of an inline JSON are mangled by PowerShell when it calls a program; `'@-'` is quoted because a bare `@` is splatting in PowerShell.
 
 ```powershell

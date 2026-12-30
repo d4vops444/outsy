@@ -84,6 +84,7 @@ describe('usePlacesSearch', () => {
     [422, 'invalid_radius'],
     [422, 'invalid_limit'],
     [422, 'invalid_mode'],
+    [422, 'invalid_minutes'],
     [422, 'no_road_nearby'],
     [503, 'routing_unavailable'],
     [500, 'internal'],

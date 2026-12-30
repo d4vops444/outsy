@@ -41,6 +41,7 @@ var errorMessages = map[string]string{
 	"invalid_radius":         "The radius is out of range.",
 	"invalid_limit":          "The limit is out of range.",
 	"invalid_mode":           "The mode must be car or walk.",
+	"invalid_minutes":        "The minutes must be 15, 30 or 60.",
 	"no_road_nearby":         "There is no road near this point.",
 	"routing_unavailable":    "Routes are not available right now.",
 	"internal":               "Internal error.",
@@ -55,11 +56,25 @@ type fakeSearcher struct {
 	lon, lat, radiusM float64
 	limit             int32
 	ctx               context.Context
+
+	// The last search with "within".
+	areaCalls        int
+	area             string
+	areaLon, areaLat float64
+	areaRadius       *float64
+	areaLimit        int32
 }
 
 func (f *fakeSearcher) PlacesNear(ctx context.Context, lon, lat, radiusM float64, limit int32) ([]db.PlacesWithinRadiusRow, error) {
 	f.calls++
 	f.ctx, f.lon, f.lat, f.radiusM, f.limit = ctx, lon, lat, radiusM, limit
+	return f.rows, f.err
+}
+
+// PlacesInArea records what the handler passes for a search with "within".
+func (f *fakeSearcher) PlacesInArea(ctx context.Context, areaGeoJSON string, lon, lat float64, radiusM *float64, limit int32) ([]db.PlacesWithinRadiusRow, error) {
+	f.areaCalls++
+	f.area, f.areaLon, f.areaLat, f.areaRadius, f.areaLimit = areaGeoJSON, lon, lat, radiusM, limit
 	return f.rows, f.err
 }
 

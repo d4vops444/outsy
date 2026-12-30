@@ -73,11 +73,80 @@ type reachableRequest struct {
 	Mode *string  `json:"mode"`
 }
 
+// errNoRoad is the answer of reachability.areas for a point with no road or path near it.
+var errNoRoad = errors.New("no road nearby")
+
+// reachability computes the areas reachable from a point. /reachable and /places/search (with "within")
+// share one, so the 4 slots limit the work of Valhalla for both. router is nil when VALHALLA_URL is not set.
+type reachability struct {
+	rt      router
+	slots   chan struct{}
+	timeout time.Duration
+}
+
+func newReachability(rt router, timeout time.Duration) *reachability {
+	return &reachability{rt: rt, slots: make(chan struct{}, maxReachableRequests), timeout: timeout}
+}
+
+// startPoint rounds the point once, to 4 decimals, and checks the rounded value against the box. It
+// is the point that is used from then on, by Valhalla and by the query. The negated comparisons
+// also reject NaN.
+func startPoint(lat, lon float64) (float64, float64, bool) {
+	lat, lon = roundTo(lat, startDecimals), roundTo(lon, startDecimals)
+	ok := lat >= startBox.MinLat && lat <= startBox.MaxLat && lon >= startBox.MinLon && lon <= startBox.MaxLon
+	return lat, lon, ok
+}
+
+// maxRoadM is how far the road may be from the point for each mode, and false for an unknown mode.
+func maxRoadM(mode string) (float64, bool) {
+	switch mode {
+	case modeCar:
+		return maxRoadDistanceCarM, true
+	case modeWalk:
+		return maxRoadDistanceWalkM, true
+	}
+	return 0, false
+}
+
+// areas returns the areas of reachableMinutes for a valid point and mode. The error is errNoRoad, or a
+// *routingError for everything that makes the answer a 503 (not configured, busy, timeout, Valhalla).
+func (re *reachability) areas(r *http.Request, mode string, lat, lon float64) ([]reachableArea, error) {
+	maxM, _ := maxRoadM(mode) // the caller has checked the mode
+	if re.rt == nil {
+		return nil, &routingError{"not_configured"}
+	}
+	select {
+	case re.slots <- struct{}{}:
+	default:
+		return nil, &routingError{"busy"}
+	}
+	// The slot is given back when the computation ends, before the answer is written: a client that
+	// reads slowly must not hold one of the 4 slots for up to the WriteTimeout.
+	// Valhalla does not stop a computation when its client leaves, so a slot must not be freed because
+	// the browser went away: the call is not tied to the request, only to the timeout. After a timeout
+	// the slot is held for as long again, which is about the time the computation still needs.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), re.timeout)
+	defer cancel()
+	defer func() {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			time.AfterFunc(re.timeout, func() { <-re.slots })
+		} else {
+			<-re.slots
+		}
+	}()
+	dist, found, err := re.rt.NearestRoad(ctx, mode, lat, lon)
+	if err != nil {
+		return nil, err
+	}
+	if !found || dist > maxM {
+		return nil, errNoRoad
+	}
+	return re.rt.Areas(ctx, mode, lat, lon)
+}
+
 // handleReachable is POST /reachable. As in /places/search, nothing from the request reaches a
-// log line or an error body. rt is nil when VALHALLA_URL is not set: the answer is 503, like when
-// Valhalla is down, and the rest of the API is not affected.
-func handleReachable(logger *slog.Logger, rt router, timeout time.Duration) http.HandlerFunc {
-	slots := make(chan struct{}, maxReachableRequests)
+// log line or an error body. Without Valhalla the answer is 503, and the rest of the API is not affected.
+func handleReachable(logger *slog.Logger, re *reachability) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
 			writeError(w, codeUnsupportedMediaType)
@@ -92,65 +161,23 @@ func handleReachable(logger *slog.Logger, rt router, timeout time.Duration) http
 			writeError(w, codeInvalidBody)
 			return
 		}
-
-		// Round once, then check the rounded value: this is the point that is used from here on.
-		// The negated comparisons also reject NaN.
-		lat, lon := roundTo(*req.Lat, startDecimals), roundTo(*req.Lon, startDecimals)
-		if !(lat >= startBox.MinLat && lat <= startBox.MaxLat && lon >= startBox.MinLon && lon <= startBox.MaxLon) {
+		lat, lon, ok := startPoint(*req.Lat, *req.Lon)
+		if !ok {
 			writeError(w, codeInvalidCoordinates)
 			return
 		}
-		mode := *req.Mode
-		var maxRoadM float64
-		switch mode {
-		case modeCar:
-			maxRoadM = maxRoadDistanceCarM
-		case modeWalk:
-			maxRoadM = maxRoadDistanceWalkM
-		default:
+		if _, ok := maxRoadM(*req.Mode); !ok {
 			writeError(w, codeInvalidMode)
 			return
 		}
 
-		if rt == nil {
-			failRouting(r, w, logger, &routingError{"not_configured"})
+		areas, err := re.areas(r, *req.Mode, lat, lon)
+		if errors.Is(err, errNoRoad) {
+			writeError(w, codeNoRoadNearby)
 			return
 		}
-		select {
-		case slots <- struct{}{}:
-		default:
-			failRouting(r, w, logger, &routingError{"busy"})
-			return
-		}
-		// The slot is given back when the computation ends, before the answer is written: a client that
-		// reads slowly must not hold one of the 4 slots for up to the WriteTimeout.
-		areas, noRoad, err := func() ([]reachableArea, bool, error) {
-			// Valhalla does not stop a computation when its client leaves, so a slot must not be freed because
-			// the browser went away: the call is not tied to the request, only to the timeout. After a timeout
-			// the slot is held for as long again, which is about the time the computation still needs.
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
-			defer cancel()
-			release := func() { <-slots }
-			defer func() {
-				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-					time.AfterFunc(timeout, release)
-				} else {
-					release()
-				}
-			}()
-			dist, found, err := rt.NearestRoad(ctx, mode, lat, lon)
-			if err != nil || !found || dist > maxRoadM {
-				return nil, err == nil, err
-			}
-			areas, err := rt.Areas(ctx, mode, lat, lon)
-			return areas, false, err
-		}()
 		if err != nil {
 			failRouting(r, w, logger, err)
-			return
-		}
-		if noRoad {
-			writeError(w, codeNoRoadNearby)
 			return
 		}
 		body, err := json.Marshal(reachableResponse{Areas: areas})

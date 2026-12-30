@@ -29,11 +29,12 @@ func routes(logger *slog.Logger, ready pinger, places placesSearcher) http.Handl
 
 func routesWithRouting(logger *slog.Logger, ready pinger, places placesSearcher, rt router) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /reachable", handleReachable(logger, rt, reachableTimeout))
+	re := newReachability(rt, reachableTimeout) // one for both endpoints: the 4 slots are shared
+	mux.HandleFunc("POST /reachable", handleReachable(logger, re))
 	// "GET" also serves HEAD and makes the mux answer other methods with 405 + Allow.
 	mux.HandleFunc("GET /healthz", handleHealthz)
 	mux.HandleFunc("GET /readyz", handleReadyz(logger, ready))
-	mux.HandleFunc("POST /places/search", handleSearchPlaces(logger, places))
+	mux.HandleFunc("POST /places/search", handleSearchPlaces(logger, places, re))
 	return mux
 }
 
@@ -164,6 +165,7 @@ const (
 	codeInvalidRadius        = "invalid_radius"
 	codeInvalidLimit         = "invalid_limit"
 	codeInvalidMode          = "invalid_mode"
+	codeInvalidMinutes       = "invalid_minutes"
 	codeNoRoadNearby         = "no_road_nearby"
 	codeRoutingUnavailable   = "routing_unavailable"
 	codeInternal             = "internal"
@@ -193,6 +195,8 @@ func errorInfo(code string) (status int, message string) {
 		return http.StatusUnprocessableEntity, "The limit is out of range."
 	case codeInvalidMode:
 		return http.StatusUnprocessableEntity, "The mode must be car or walk."
+	case codeInvalidMinutes:
+		return http.StatusUnprocessableEntity, "The minutes must be 15, 30 or 60."
 	case codeNoRoadNearby:
 		return http.StatusUnprocessableEntity, "There is no road near this point."
 	case codeRoutingUnavailable:

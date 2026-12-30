@@ -377,7 +377,7 @@ func TestReachableEngineFailures(t *testing.T) {
 		var buf bytes.Buffer
 		logger := privacyLogger(&buf)
 		mux := http.NewServeMux()
-		mux.HandleFunc("POST /reachable", handleReachable(logger, newValhallaClient(f.srv.URL), 50*time.Millisecond))
+		mux.HandleFunc("POST /reachable", handleReachable(logger, newReachability(newValhallaClient(f.srv.URL), 50*time.Millisecond)))
 		checkEngineDown(t, serveReach(newHandler(logger, mux), &buf, reachReq(reachBody)), "timeout")
 	})
 
@@ -415,7 +415,7 @@ func reachHandlerWithTimeout(t *testing.T, timeout time.Duration) (http.Handler,
 	var buf bytes.Buffer
 	logger := privacyLogger(&buf)
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /reachable", handleReachable(logger, newValhallaClient(f.srv.URL), timeout))
+	mux.HandleFunc("POST /reachable", handleReachable(logger, newReachability(newValhallaClient(f.srv.URL), timeout)))
 	return newHandler(logger, mux), &buf, f
 }
 
@@ -646,5 +646,22 @@ func TestHaversine(t *testing.T) {
 		if tol := tt.want*0.02 + 1; got < tt.want-tol || got > tt.want+tol {
 			t.Errorf("%s: %.0f m, want about %.0f", tt.name, got, tt.want)
 		}
+	}
+}
+
+// onceFunc is sync.OnceFunc for the tests that need to unblock a fake from a cleanup and from the test body.
+func onceFunc(f func()) func() {
+	var once sync.Once
+	return func() { once.Do(f) }
+}
+
+// waitFor polls cond for up to 5 seconds.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !cond(); {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

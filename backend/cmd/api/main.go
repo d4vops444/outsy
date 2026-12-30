@@ -95,7 +95,7 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 		Handler:           newHandler(logger, routesWithRouting(logger, pool, db.New(pool), rt)),
 		ReadHeaderTimeout: 5 * time.Second, // slowloris
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      15 * time.Second, // streaming handlers extend it with http.ResponseController
+		WriteTimeout:      serverWriteTimeout, // streaming handlers extend it with http.ResponseController
 		IdleTimeout:       60 * time.Second,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
@@ -137,3 +137,7 @@ func newLogger(cfg config, w io.Writer) *slog.Logger {
 	}
 	return slog.New(slog.NewTextHandler(w, opts))
 }
+
+// serverWriteTimeout is the WriteTimeout of the server. The slowest answer (a search with "within") spends
+// reachableTimeout + searchTimeout before writing, so the sum has to stay below it (TestTimeoutBudget).
+const serverWriteTimeout = 15 * time.Second
